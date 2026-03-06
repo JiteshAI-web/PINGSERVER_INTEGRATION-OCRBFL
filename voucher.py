@@ -34,10 +34,10 @@ LOGO_PATH = "static/logo.png"
 
 # Database Config
 DATABASE_CONFIG = {
-    'host': '192.168.1.140',
+    'host': 'vertoxlabsdb.postgres.database.azure.com',
     'database': 'Bfl_ocr',
-    'user': 'vertoxl',
-    'password': 'vertoxlabs',
+    'user': 'Vertoxlabs1987Bfl',
+    'password': 'Vtx@1987#2026#Bfl@',
 }
 
 # Logging
@@ -125,7 +125,7 @@ def send_telegram_notification(transaction_id, account_name, amount):
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-        CHAT_IDS = [-1003283341507]  # Your existing chat IDs from main.py
+        CHAT_IDS = [-1002550870686]  # Your existing chat IDs from main.py
         
         message = (
             f"✅ **Justification Letter Generated**\n"
@@ -160,7 +160,7 @@ def send_gst_bill_notification(transaction_id, account_name, amount):
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-        CHAT_IDS = [-1003283341507]  # Your existing chat IDs from main.py
+        CHAT_IDS = [-1002550870686]  # Your existing chat IDs from main.py
         
         message = (
             f"✅ **GST Bill Generated**\n"
@@ -900,8 +900,8 @@ def send_pdf_email():
 def send_pdf_email_multiple(pdf_bytes, file_name, recipients):
     SMTP_SERVER = 'smtp.gmail.com'
     SMTP_PORT = 587
-    SMTP_USER = 'sethytrinatha25@gmail.com'
-    SMTP_PASS = 'qoeogdtohzgpoklj'
+    SMTP_USER = 'bariflolabs@gmail.com'
+    SMTP_PASS = 'xqnfbkapnkwutvyx'
 
     msg = EmailMessage()
     msg['Subject'] = 'Payment Voucher PDF'
