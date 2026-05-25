@@ -1,6 +1,7 @@
 import os
 import json
 import requests
+import time
 from apscheduler.schedulers.background import BackgroundScheduler
 import pytz
 import bcrypt
@@ -16,17 +17,24 @@ from io import BytesIO
 from email.message import EmailMessage
 import smtplib
 from PyPDF2 import PdfReader, PdfWriter
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Shared storage for session data
 voucher_data = {}
+health_cache = {"checked_at": 0, "status": None}
+HEALTH_CACHE_SECONDS = 30
 
 # Import user management functions
 from database import init_db, register_user, get_user_by_email, get_user_by_username, get_pending_users, update_user_status, get_user_by_id, get_accepted_users, get_rejected_users, register_admin, get_admin_by_email, add_email, get_all_emails, update_email, delete_email, email_exists_in_list
+from connectivity import check_connectivity
 
 # Flask app
 voucher_app = Flask(__name__)
-voucher_app.secret_key = 'your-secret-key-here'  # Change this to a secure secret key in production
+voucher_app.secret_key = os.getenv('FLASK_SECRET_KEY', 'your-secret-key-here')
 voucher_app.config['SESSION_TYPE'] = 'filesystem'
+voucher_app.config['SESSION_FILE_DIR'] = os.getenv('SESSION_FILE_DIR', 'flask_session')
 Session(voucher_app)
 
 # Path to your logo file (place logo.png in a folder called 'static')
@@ -34,10 +42,10 @@ LOGO_PATH = "static/logo.png"
 
 # Database Config
 DATABASE_CONFIG = {
-    'host': 'vertoxlabsdb.postgres.database.azure.com',
-    'database': 'Bfl_ocr',
-    'user': 'Vertoxlabs1987Bfl',
-    'password': 'Vtx@1987#2026#Bfl@',
+    'host': os.getenv('DB_HOST', 'vertoxlabsdb.postgres.database.azure.com'),
+    'database': os.getenv('DB_NAME', 'Bfl_ocr'),
+    'user': os.getenv('DB_USER', 'Vertoxlabs1987Bfl'),
+    'password': os.getenv('DB_PASSWORD', 'Vtx@1987#2026#Bfl@'),
 }
 
 # Logging
@@ -125,7 +133,7 @@ def send_telegram_notification(transaction_id, account_name, amount):
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-        CHAT_IDS = [-1002550870686]  # Your existing chat IDs from main.py
+        CHAT_IDS = [-1003283341507]  # Your existing chat IDs from main.py
         
         message = (
             f"✅ **Justification Letter Generated**\n"
@@ -160,7 +168,9 @@ def send_gst_bill_notification(transaction_id, account_name, amount):
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-        CHAT_IDS = [-1002550870686]  # Your existing chat IDs from main.py
+        CHAT_IDS = [-1003283341507
+        
+        ]  # Your existing chat IDs from main.py
         
         message = (
             f"✅ **GST Bill Generated**\n"
@@ -254,6 +264,44 @@ def get_last_24h_status():
 def index():
     # Always redirect to login - force authentication every time
     return redirect(url_for('login'))
+
+@voucher_app.route("/health", methods=["GET"])
+def health():
+    now = time.monotonic()
+    if health_cache["status"] and now - health_cache["checked_at"] < HEALTH_CACHE_SECONDS:
+        status = health_cache["status"]
+        return jsonify(status), 200 if status["ok"] else 503
+
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    targets = [
+        {
+            "name": "Voucher server",
+            "type": "http",
+            "url": "http://192.168.1.2:5000/voucher",
+        },
+        {
+            "name": "Database",
+            "type": "database",
+            "config": DATABASE_CONFIG,
+        },
+        {
+            "name": "SMTP",
+            "type": "tcp",
+            "host": "smtp.gmail.com",
+            "port": 587,
+        },
+    ]
+
+    if bot_token:
+        targets.insert(0, {
+            "name": "Telegram API",
+            "type": "http",
+            "url": f"https://api.telegram.org/bot{bot_token}/getMe",
+        })
+
+    status = check_connectivity(targets)
+    health_cache.update({"checked_at": now, "status": status})
+    return jsonify(status), 200 if status["ok"] else 503
 
 @voucher_app.route("/signup", methods=["GET", "POST"])
 def signup():
@@ -900,8 +948,8 @@ def send_pdf_email():
 def send_pdf_email_multiple(pdf_bytes, file_name, recipients):
     SMTP_SERVER = 'smtp.gmail.com'
     SMTP_PORT = 587
-    SMTP_USER = 'bariflolabs@gmail.com'
-    SMTP_PASS = 'xqnfbkapnkwutvyx'
+    SMTP_USER = os.getenv('SMTP_USER', 'jiteshmohapatra2000@gmail.com')
+    SMTP_PASS = os.getenv('SMTP_PASS', 'yfnqywxmgdynhjms')
 
     msg = EmailMessage()
     msg['Subject'] = 'Payment Voucher PDF'

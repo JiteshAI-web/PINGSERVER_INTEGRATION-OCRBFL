@@ -13,6 +13,11 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # Database
 *.db
@@ -22,6 +27,15 @@ local_database.db
 # Environment variables
 .env
 .env.local
+.env.*
+!.env.example
+
+# Runtime files
+*.log
+flask_session/
+
+# Local backups
+*.backup
 
 # IDE
 .vscode/

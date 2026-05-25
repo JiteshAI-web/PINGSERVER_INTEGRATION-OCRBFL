@@ -1,22 +1,23 @@
 # Core Dependencies
 APScheduler==3.11.0
 python-telegram-bot==20.3
-requests
-python-dotenv
+requests==2.32.4
+python-dotenv==1.1.1
 pytz==2025.2
-reportlab
-flask
-flask-session
-psycopg2-binary
-word2number
-setuptools
-bcrypt
+reportlab==4.4.3
+flask==3.1.1
+flask-session==0.8.0
+psycopg2-binary==2.9.10
+word2number==1.1
+setuptools>=65.5.0
+bcrypt==4.3.0
+
 # Image Processing
 Pillow==10.4.0
 numpy==1.26.4
-PyPDF2
+PyPDF2==3.0.1
 
-# PaddleOCR (Python 3.10 compatible)
+# OpenCV + OCR
 opencv-python==4.6.0.66
 paddlepaddle==2.6.2
 paddleocr==2.7.3

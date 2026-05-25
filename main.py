@@ -1,6 +1,6 @@
 
+import asyncio
 import os
-import time
 import re
 import logging
 import requests
@@ -8,6 +8,7 @@ import uuid
 import base64
 import threading
 import numpy as np
+from datetime import datetime, timezone
 from io import BytesIO
 from dotenv import load_dotenv
 
@@ -42,6 +43,7 @@ from voucher import voucher_app, run_voucher_app, get_last_24h_status
 from database import init_db, insert_extracted_receipt, insert_or_update_brochure, register_user, get_user_by_email
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from connectivity import check_connectivity, format_status_line
 
 # Load environment
 load_dotenv()
@@ -61,6 +63,11 @@ logger = logging.getLogger(__name__)
 user_images = {}
 user_state = {}
 CHAT_IDS = [-1002550870686]
+SERVER_CONNECTIVITY_TARGETS = [
+    {"name": "Telegram API", "type": "http", "url": lambda: f"https://api.telegram.org/bot{BOT_TOKEN}/getMe"},
+    {"name": "Voucher server", "type": "http", "url": lambda: "http://192.168.1.2:5000/voucher"},
+]
+DEVICE_CONNECTION_SLOW_SECONDS = 8
 
 # Initialize PaddleOCR with optimized settings
 logger.info("Initializing PaddleOCR...")
@@ -105,6 +112,81 @@ def retry_keyboard(callback_data):
     ])
 
 
+def check_device_connectivity(message):
+    sent_at = message.date
+    if sent_at.tzinfo is None:
+        sent_at = sent_at.replace(tzinfo=timezone.utc)
+
+    elapsed = max(0, (datetime.now(timezone.utc) - sent_at).total_seconds())
+    is_good = elapsed <= DEVICE_CONNECTION_SLOW_SECONDS
+    if is_good:
+        return True, f"✅ Device: Stable ({elapsed:.1f}s)"
+
+    return True, (
+        f"⚠️ Device: Slow connection ({elapsed:.1f}s)\n"
+        "Continuing because the image was received."
+    )
+
+
+def check_server_connectivity(device_result=None):
+    """Check device latency and server dependencies before proceeding."""
+    if not BOT_TOKEN:
+        return False, "⚠️ Bot token missing. Server connection cannot be checked."
+
+    targets = [
+        {**target, "url": target["url"]()}
+        for target in SERVER_CONNECTIVITY_TARGETS
+    ]
+    status = check_connectivity(targets)
+    results = status["results"]
+    device_ok = True
+    device_message = "✅ Device: Connected"
+
+    if device_result:
+        device_ok, device_message = device_result
+
+    if device_ok and status["reachable"]:
+        server_status = " • ".join(
+            f"{result['name']} {result['elapsed']:.1f}s"
+            for result in results
+        )
+        server_prefix = "✅ Server: Online" if status["ok"] else "⚠️ Server: Slow but reachable"
+        return True, (
+            "🌐 Connection Check\n\n"
+            f"{device_message}\n"
+            f"{server_prefix} ({server_status})\n\n"
+            "Ready to continue."
+        )
+
+    detail_lines = [
+        "🌐 Connection Check\n",
+        device_message,
+        "⚠️ Slow internet connection or internet failure detected.",
+    ]
+    for result in results:
+        detail_lines.append(format_status_line(result))
+
+    if not device_ok:
+        detail_lines.append("Please check your internet connection and try again.")
+
+    logger.warning(f"Connectivity check failed: {results}")
+    if not status["ok"]:
+        detail_lines.append("Tap Retry after internet is back.")
+    return False, "\n".join(detail_lines)
+
+
+async def confirm_connectivity_before_retry(query, callback_data):
+    await query.edit_message_text("🔎 Checking server connection...")
+    is_connected, message = await asyncio.to_thread(check_server_connectivity)
+
+    if is_connected:
+        await query.edit_message_text(message)
+        return True
+
+    await query.edit_message_text(message, reply_markup=retry_keyboard(callback_data))
+    return False
+
+
 # ---------- Handlers ----------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [["start"]]
@@ -115,6 +197,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def handle_image(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         await update.message.reply_text("🖼️ Image received. Processing...", reply_markup=ReplyKeyboardRemove())
+        device_result = check_device_connectivity(update.message)
         user_id = update.message.from_user.id
         photo = update.message.photo[-1]
         file_id = photo.file_id
@@ -123,6 +206,13 @@ async def handle_image(update: Update, context: ContextTypes.DEFAULT_TYPE):
         file_bytes = await file.download_as_bytearray()
         user_images[user_id] = file_bytes
         user_state[user_id] = {"stage": "main_category"}
+
+        is_connected, message = await asyncio.to_thread(check_server_connectivity, device_result)
+        if not is_connected:
+            await update.message.reply_text(message, reply_markup=retry_keyboard("retry_image_upload"))
+            return
+
+        await update.message.reply_text(message)
         await update.message.reply_text("🔘 Choose the receipt type:", reply_markup=main_category_keyboard())
     except Exception as e:
         logger.error(f"Image error: {e}")
@@ -389,8 +479,13 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = query.from_user.id
     data = query.data
     stage = user_state.get(user_id, {}).get("stage")
+    main_category_actions = ("upi", "voucher", "gstbill")
+    upi_type_actions = ("PhonePe", "Paytm", "GooglePay", "Others")
 
     if data == "retry_image_upload":
+        if not await confirm_connectivity_before_retry(query, "retry_image_upload"):
+            return
+
         file_id = context.user_data.get("last_file_id")
         if file_id:
             try:
@@ -406,6 +501,9 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data == "retry_upi_menu":
+        if not await confirm_connectivity_before_retry(query, "retry_upi_menu"):
+            return
+
         if user_id in user_images:
             user_state[user_id] = {"stage": "upi_subtype"}
             await query.edit_message_text("💡 Choose UPI type:", reply_markup=upi_subtype_keyboard())
@@ -415,12 +513,21 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("retry_process_"):
         category = data.replace("retry_process_", "")
+        if not await confirm_connectivity_before_retry(query, data):
+            return
+
         await process_receipt(query, user_id, category)
         return
 
-    if data in ("upi", "voucher", "gstbill", "PhonePe", "Paytm", "GooglePay", "Others"):
+    if data in main_category_actions and stage != "main_category":
+        return
+
+    if data in upi_type_actions and stage != "upi_subtype":
+        return
+
+    if data in (*main_category_actions, *upi_type_actions):
         if user_id not in user_images:
-            await query.edit_message_text("Tap Retry:", reply_markup=retry_keyboard("retry_image_upload"))
+            await query.edit_message_text("Please send a receipt image first.")
             return
 
     if stage == "main_category":
@@ -448,7 +555,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await process_receipt(query, user_id, category=data)
             return
 
-    await query.edit_message_text("Tap Retry:", reply_markup=retry_keyboard("retry_image_upload"))
+    return
 
 
 async def process_receipt(query, user_id, category):
@@ -475,7 +582,7 @@ async def process_receipt(query, user_id, category):
         if record_id:
             transaction_id = fields.get('Transaction ID', 'unknown')
             type_param = category if not category.startswith("gstbill") else "gstbill"
-            link = f"https://accounts.bc-pl.com/voucher?transaction_id={transaction_id}&type={type_param}"
+            link = f"http://192.168.1.2:5000/voucher?transaction_id={transaction_id}&type={type_param}"
             
             success_msg = "✅ Data Saved!"
             # for key, value in fields.items():

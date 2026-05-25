@@ -1,6 +1,9 @@
 # Use official Python 3.10 base image
 FROM python:3.10-slim
 
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
 WORKDIR /app
 
 # Install system dependencies for Tesseract + PaddleOCR + OpenCV
@@ -26,8 +29,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy project files
 COPY . .
-
-COPY .env .env
 
 EXPOSE 5000
 

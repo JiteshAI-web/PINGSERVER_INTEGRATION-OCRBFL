@@ -134,5 +134,6 @@
             Don't have an account? <a href="/signup{% if transaction_id %}?transaction_id={{ transaction_id }}{% if voucher_type %}&type={{ voucher_type }}{% endif %}{% endif %}">Sign Up</a>
         </div>
     </div>
+    <script src="{{ url_for('static', filename='js/connectivityMonitor.js') }}"></script>
 </body>
 </html>
