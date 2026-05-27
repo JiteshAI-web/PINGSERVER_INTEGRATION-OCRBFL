@@ -1,7 +1,10 @@
 (function () {
     const slowDeviceThresholdMs = 2500;
     const checkIntervalMs = 60000;
+    const restoredMessageMs = 3500;
     let banner;
+    let hadConnectivityIssue = false;
+    let restoredMessageTimer;
 
     function ensureBanner() {
         if (banner) {
@@ -20,18 +23,29 @@
             "padding:10px 12px",
             "border-radius:6px",
             "font:14px/1.4 Arial,sans-serif",
-            "box-shadow:0 6px 20px rgba(0,0,0,0.18)",
-            "background:#fff7ed",
-            "border:1px solid #fdba74",
-            "color:#7c2d12"
+            "box-shadow:0 6px 20px rgba(0,0,0,0.18)"
         ].join(";");
         document.body.appendChild(banner);
         return banner;
     }
 
-    function showBanner(message) {
+    function setBannerStyle(element, type) {
+        if (type === "success") {
+            element.style.background = "#ecfdf5";
+            element.style.border = "1px solid #6ee7b7";
+            element.style.color = "#064e3b";
+            return;
+        }
+
+        element.style.background = "#fff7ed";
+        element.style.border = "1px solid #fdba74";
+        element.style.color = "#7c2d12";
+    }
+
+    function showBanner(message, type) {
         const element = ensureBanner();
         element.textContent = message;
+        setBannerStyle(element, type || "warning");
         element.style.display = "block";
     }
 
@@ -39,6 +53,18 @@
         if (banner) {
             banner.style.display = "none";
         }
+    }
+
+    function showConnectionRestored() {
+        if (!hadConnectivityIssue) {
+            hideBanner();
+            return;
+        }
+
+        hadConnectivityIssue = false;
+        showBanner("Connection restored.", "success");
+        window.clearTimeout(restoredMessageTimer);
+        restoredMessageTimer = window.setTimeout(hideBanner, restoredMessageMs);
     }
 
     function summarizeServerIssue(status) {
@@ -88,16 +114,20 @@
             }));
 
             if (deviceElapsedMs > slowDeviceThresholdMs) {
+                hadConnectivityIssue = true;
+                window.clearTimeout(restoredMessageTimer);
                 showBanner("Your device internet is slow. Please try again.");
                 return;
             }
 
             if (!response.ok || serverIssue) {
+                hadConnectivityIssue = true;
+                window.clearTimeout(restoredMessageTimer);
                 showBanner("Server connection issue: " + (serverIssue || "please try again."));
                 return;
             }
 
-            hideBanner();
+            showConnectionRestored();
         } catch (error) {
             window.dispatchEvent(new CustomEvent("connectivity:status", {
                 detail: {
@@ -106,6 +136,8 @@
                     error: error.message
                 }
             }));
+            hadConnectivityIssue = true;
+            window.clearTimeout(restoredMessageTimer);
             showBanner("Your device cannot reach the server. Please check internet connection.");
         }
     }

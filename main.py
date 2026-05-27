@@ -17,7 +17,6 @@ from telegram import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     ReplyKeyboardMarkup,
-    ReplyKeyboardRemove,
 )
 from telegram.ext import (
     ApplicationBuilder,
@@ -65,9 +64,11 @@ user_state = {}
 CHAT_IDS = [-1002550870686]
 SERVER_CONNECTIVITY_TARGETS = [
     {"name": "Telegram API", "type": "http", "url": lambda: f"https://api.telegram.org/bot{BOT_TOKEN}/getMe"},
-    {"name": "Voucher server", "type": "http", "url": lambda: "http://192.168.1.2:5000/voucher"},
+    {"name": "Voucher server", "type": "http", "url": lambda: "http://192.168.1.6:5000/voucher"},
 ]
 DEVICE_CONNECTION_SLOW_SECONDS = 8
+RESTORE_CHECK_INTERVAL_SECONDS = 5
+CONNECTION_RESTORED_TEXT = "✅ Connection restored.\n\nClick Retry to continue."
 
 # Initialize PaddleOCR with optimized settings
 logger.info("Initializing PaddleOCR...")
@@ -112,6 +113,18 @@ def retry_keyboard(callback_data):
     ])
 
 
+def connectivity_issue_key(callback_data):
+    return f"connectivity_issue_{callback_data}"
+
+
+def connectivity_restored_key(callback_data):
+    return f"connectivity_restored_{callback_data}"
+
+
+def connectivity_watch_key(callback_data):
+    return f"connectivity_watch_{callback_data}"
+
+
 def check_device_connectivity(message):
     sent_at = message.date
     if sent_at.tzinfo is None:
@@ -122,9 +135,8 @@ def check_device_connectivity(message):
     if is_good:
         return True, f"✅ Device: Stable ({elapsed:.1f}s)"
 
-    return True, (
-        f"⚠️ Device: Slow connection ({elapsed:.1f}s)\n"
-        "Continuing because the image was received."
+    return False, (
+        f"⚠️ Device: Slow internet ({elapsed:.1f}s)"
     )
 
 
@@ -145,46 +157,150 @@ def check_server_connectivity(device_result=None):
     if device_result:
         device_ok, device_message = device_result
 
-    if device_ok and status["reachable"]:
+    if device_ok and status["ok"]:
         server_status = " • ".join(
             f"{result['name']} {result['elapsed']:.1f}s"
             for result in results
         )
-        server_prefix = "✅ Server: Online" if status["ok"] else "⚠️ Server: Slow but reachable"
         return True, (
             "🌐 Connection Check\n\n"
             f"{device_message}\n"
-            f"{server_prefix} ({server_status})\n\n"
+            f"✅ Server: Online ({server_status})\n\n"
             "Ready to continue."
         )
 
+    issue_device_message = device_message
+    if not status["ok"]:
+        issue_device_message = "⚠️ Device internet: Slow or offline"
+
     detail_lines = [
         "🌐 Connection Check\n",
-        device_message,
+        issue_device_message,
         "⚠️ Slow internet connection or internet failure detected.",
     ]
     for result in results:
         detail_lines.append(format_status_line(result))
 
-    if not device_ok:
-        detail_lines.append("Please check your internet connection and try again.")
-
     logger.warning(f"Connectivity check failed: {results}")
-    if not status["ok"]:
-        detail_lines.append("Tap Retry after internet is back.")
+    if not device_ok or not status["ok"]:
+        detail_lines.append("Retry button will appear after internet is back.")
     return False, "\n".join(detail_lines)
 
 
-async def confirm_connectivity_before_retry(query, callback_data):
+async def confirm_connectivity_before_retry(query, context, callback_data):
     await query.edit_message_text("🔎 Checking server connection...")
     is_connected, message = await asyncio.to_thread(check_server_connectivity)
+    issue_key = connectivity_issue_key(callback_data)
+    restored_key = connectivity_restored_key(callback_data)
 
     if is_connected:
+        if context.user_data.get(issue_key) and not context.user_data.get(restored_key):
+            context.user_data[restored_key] = True
+            await query.edit_message_text(CONNECTION_RESTORED_TEXT, reply_markup=retry_keyboard(callback_data))
+            return False
+
+        context.user_data.pop(issue_key, None)
+        context.user_data.pop(restored_key, None)
         await query.edit_message_text(message)
         return True
 
-    await query.edit_message_text(message, reply_markup=retry_keyboard(callback_data))
+    context.user_data[issue_key] = True
+    context.user_data.pop(restored_key, None)
+    await query.edit_message_text(message)
+    schedule_connection_restored_watch(
+        context,
+        query.message.chat_id,
+        query.message.message_id,
+        callback_data,
+    )
     return False
+
+
+async def watch_connection_restored(context, chat_id, message_id, callback_data):
+    issue_key = connectivity_issue_key(callback_data)
+    restored_key = connectivity_restored_key(callback_data)
+    watch_key = connectivity_watch_key(callback_data)
+
+    try:
+        while context.user_data.get(issue_key) and not context.user_data.get(restored_key):
+            await asyncio.sleep(RESTORE_CHECK_INTERVAL_SECONDS)
+            is_connected, _ = await asyncio.to_thread(check_server_connectivity)
+
+            if not is_connected:
+                continue
+
+            if not context.user_data.get(issue_key) or context.user_data.get(restored_key):
+                return
+
+            context.user_data[restored_key] = True
+            await context.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text=CONNECTION_RESTORED_TEXT,
+                reply_markup=retry_keyboard(callback_data),
+            )
+            return
+    except Exception as e:
+        logger.error(f"Connection restore watcher failed: {e}")
+    finally:
+        if context.user_data.get(watch_key) is asyncio.current_task():
+            context.user_data.pop(watch_key, None)
+
+
+def schedule_connection_restored_watch(context, chat_id, message_id, callback_data):
+    watch_key = connectivity_watch_key(callback_data)
+    existing_task = context.user_data.get(watch_key)
+
+    if existing_task and not existing_task.done():
+        return
+
+    context.user_data[watch_key] = context.application.create_task(
+        watch_connection_restored(context, chat_id, message_id, callback_data)
+    )
+
+
+async def reply_image_upload_connectivity_status(update, context, device_result=None):
+    callback_data = "retry_image_upload"
+    is_connected, message = await asyncio.to_thread(check_server_connectivity, device_result)
+
+    if is_connected:
+        is_connected, message = await asyncio.to_thread(
+            check_server_connectivity,
+            (False, "⚠️ Device internet: Slow or offline"),
+        )
+
+    if not is_connected:
+        context.user_data[connectivity_issue_key(callback_data)] = True
+        context.user_data.pop(connectivity_restored_key(callback_data), None)
+        retry_message = await update.message.reply_text(message)
+        schedule_connection_restored_watch(
+            context,
+            retry_message.chat_id,
+            retry_message.message_id,
+            callback_data,
+        )
+
+
+async def edit_image_upload_connectivity_status(query, context):
+    callback_data = "retry_image_upload"
+    is_connected, message = await asyncio.to_thread(check_server_connectivity)
+
+    if is_connected:
+        is_connected, message = await asyncio.to_thread(
+            check_server_connectivity,
+            (False, "⚠️ Device internet: Slow or offline"),
+        )
+
+    if not is_connected:
+        context.user_data[connectivity_issue_key(callback_data)] = True
+        context.user_data.pop(connectivity_restored_key(callback_data), None)
+        await query.edit_message_text(message)
+        schedule_connection_restored_watch(
+            context,
+            query.message.chat_id,
+            query.message.message_id,
+            callback_data,
+        )
 
 
 # ---------- Handlers ----------
@@ -195,8 +311,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def handle_image(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    device_result = None
     try:
-        await update.message.reply_text("🖼️ Image received. Processing...", reply_markup=ReplyKeyboardRemove())
         device_result = check_device_connectivity(update.message)
         user_id = update.message.from_user.id
         photo = update.message.photo[-1]
@@ -209,14 +325,23 @@ async def handle_image(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         is_connected, message = await asyncio.to_thread(check_server_connectivity, device_result)
         if not is_connected:
-            await update.message.reply_text(message, reply_markup=retry_keyboard("retry_image_upload"))
+            callback_data = "retry_image_upload"
+            context.user_data[connectivity_issue_key(callback_data)] = True
+            context.user_data.pop(connectivity_restored_key(callback_data), None)
+            retry_message = await update.message.reply_text(message)
+            schedule_connection_restored_watch(
+                context,
+                retry_message.chat_id,
+                retry_message.message_id,
+                callback_data,
+            )
             return
 
         await update.message.reply_text(message)
         await update.message.reply_text("🔘 Choose the receipt type:", reply_markup=main_category_keyboard())
     except Exception as e:
         logger.error(f"Image error: {e}")
-        await update.message.reply_text("Tap Retry:", reply_markup=retry_keyboard("retry_image_upload"))
+        await reply_image_upload_connectivity_status(update, context, device_result)
 
 
 # ---------- OCR & Parsing ----------
@@ -483,7 +608,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     upi_type_actions = ("PhonePe", "Paytm", "GooglePay", "Others")
 
     if data == "retry_image_upload":
-        if not await confirm_connectivity_before_retry(query, "retry_image_upload"):
+        if not await confirm_connectivity_before_retry(query, context, "retry_image_upload"):
             return
 
         file_id = context.user_data.get("last_file_id")
@@ -493,27 +618,27 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 file_bytes = await file.download_as_bytearray()
                 user_images[user_id] = file_bytes
                 user_state[user_id] = {"stage": "main_category"}
-                await query.edit_message_text("🔘 Choose the receipt type:", reply_markup=main_category_keyboard())
+                await query.message.reply_text("🔘 Choose the receipt type:", reply_markup=main_category_keyboard())
                 return
             except Exception as e:
                 logger.error(f"Retry failed: {e}")
-        await query.edit_message_text("Tap Retry:", reply_markup=retry_keyboard("retry_image_upload"))
+        await edit_image_upload_connectivity_status(query, context)
         return
 
     if data == "retry_upi_menu":
-        if not await confirm_connectivity_before_retry(query, "retry_upi_menu"):
+        if not await confirm_connectivity_before_retry(query, context, "retry_upi_menu"):
             return
 
         if user_id in user_images:
             user_state[user_id] = {"stage": "upi_subtype"}
             await query.edit_message_text("💡 Choose UPI type:", reply_markup=upi_subtype_keyboard())
         else:
-            await query.edit_message_text("Tap Retry:", reply_markup=retry_keyboard("retry_image_upload"))
+            await query.edit_message_text("Receipt image missing.", reply_markup=retry_keyboard("retry_image_upload"))
         return
 
     if data.startswith("retry_process_"):
         category = data.replace("retry_process_", "")
-        if not await confirm_connectivity_before_retry(query, data):
+        if not await confirm_connectivity_before_retry(query, context, data):
             return
 
         await process_receipt(query, user_id, category)
@@ -541,7 +666,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text("💡 Choose UPI type for GST Bill:", reply_markup=upi_subtype_keyboard())
             return
         elif data == "voucher":
-            await query.edit_message_text("Tap Retry:", reply_markup=retry_keyboard("retry_upi_menu"))
+            await query.edit_message_text("Open UPI menu.", reply_markup=retry_keyboard("retry_upi_menu"))
             return
 
     if stage == "upi_subtype":
@@ -565,7 +690,7 @@ async def process_receipt(query, user_id, category):
         
         if not text or len(text.strip()) < 10:
             logger.warning(f"Insufficient text: {len(text)} chars")
-            await query.edit_message_text("⚠️ Could not extract text. Tap Retry:", reply_markup=retry_keyboard(f"retry_process_{category}"))
+            await query.edit_message_text("⚠️ Could not extract text.", reply_markup=retry_keyboard(f"retry_process_{category}"))
             return
 
         formatted = extract_limited_fields(text, category)
@@ -582,7 +707,7 @@ async def process_receipt(query, user_id, category):
         if record_id:
             transaction_id = fields.get('Transaction ID', 'unknown')
             type_param = category if not category.startswith("gstbill") else "gstbill"
-            link = f"http://192.168.1.2:5000/voucher?transaction_id={transaction_id}&type={type_param}"
+            link = f"http://192.168.1.6:5000/voucher?transaction_id={transaction_id}&type={type_param}"
             
             success_msg = "✅ Data Saved!"
             # for key, value in fields.items():
@@ -594,11 +719,11 @@ async def process_receipt(query, user_id, category):
             if user_id in user_images:
                 del user_images[user_id]
         else:
-            await query.edit_message_text("❌ Database error. Tap Retry:", reply_markup=retry_keyboard(f"retry_process_{category}"))
+            await query.edit_message_text("❌ Database error.", reply_markup=retry_keyboard(f"retry_process_{category}"))
             
     except Exception as e:
         logger.error(f"❌ Processing error: {e}", exc_info=True)
-        await query.edit_message_text("❌ Failed. Tap Retry:", reply_markup=retry_keyboard(f"retry_process_{category}"))
+        await query.edit_message_text("❌ Failed.", reply_markup=retry_keyboard(f"retry_process_{category}"))
 
 
 # ---------- Telegram Daily Status ----------
