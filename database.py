@@ -32,6 +32,7 @@ def init_db():
                 status VARCHAR(20) DEFAULT 'pending',
                 person_name TEXT,
                 upi_id TEXT NULL,
+                receipt_image BYTEA NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         ''')
@@ -112,6 +113,20 @@ def init_db():
             ''')
             logging.info("✅ Added status column to users table")
             
+        # Check and add receipt_image column to extracted_receipts if it doesn't exist
+        cur.execute("""
+            SELECT column_name 
+            FROM information_schema.columns 
+            WHERE table_name='extracted_receipts' AND column_name='receipt_image';
+        """)
+        
+        if not cur.fetchone():
+            cur.execute('''
+                ALTER TABLE extracted_receipts 
+                ADD COLUMN receipt_image BYTEA NULL;
+            ''')
+            logging.info("✅ Added receipt_image column to extracted_receipts table")
+            
         conn.commit()
         cur.close()
         conn.close()
@@ -148,7 +163,7 @@ def add_signature_image_column():
 # Call this function after init_db to ensure column exists
 add_signature_image_column()
 
-def insert_extracted_receipt(user_id, category, fields):
+def insert_extracted_receipt(user_id, category, fields, receipt_image=None):
     """Insert extracted receipt data and return the record ID"""
     try:
         conn = psycopg2.connect(**DATABASE_CONFIG)
@@ -157,8 +172,8 @@ def insert_extracted_receipt(user_id, category, fields):
         # ✅ FIXED: Add RETURNING id to get the inserted record ID
         cur.execute('''
             INSERT INTO extracted_receipts (
-                user_id, category, amount, datetime, transaction_id, person_name, upi_id, status
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                user_id, category, amount, datetime, transaction_id, person_name, upi_id, status, receipt_image
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id;
         ''', (
             user_id,
@@ -168,7 +183,8 @@ def insert_extracted_receipt(user_id, category, fields):
             fields.get("Transaction ID"),
             fields.get("Person Name"),
             fields.get("UPI ID"),
-            fields.get("status", "pending")  # Default to 'pending'
+            fields.get("status", "pending"),  # Default to 'pending'
+            receipt_image
         ))
         
         # ✅ FIXED: Get the returned record ID

@@ -64,7 +64,7 @@ user_state = {}
 CHAT_IDS = [-1002550870686]
 SERVER_CONNECTIVITY_TARGETS = [
     {"name": "Telegram API", "type": "http", "url": lambda: f"https://api.telegram.org/bot{BOT_TOKEN}/getMe"},
-    {"name": "Voucher server", "type": "http", "url": lambda: "http://192.168.1.6:5000/voucher"},
+    {"name": "Voucher server", "type": "http", "url": lambda: "http://192.168.1.41:5000/voucher"},
 ]
 DEVICE_CONNECTION_SLOW_SECONDS = 8
 RESTORE_CHECK_INTERVAL_SECONDS = 5
@@ -703,11 +703,12 @@ async def process_receipt(query, user_id, category):
                 except ValueError:
                     continue
 
-        record_id = insert_extracted_receipt(user_id, category, fields)
+        receipt_image_bytes = user_images.get(user_id)
+        record_id = insert_extracted_receipt(user_id, category, fields, receipt_image_bytes)
         if record_id:
             transaction_id = fields.get('Transaction ID', 'unknown')
             type_param = category if not category.startswith("gstbill") else "gstbill"
-            link = f"http://192.168.1.6:5000/voucher?transaction_id={transaction_id}&type={type_param}"
+            link = f"http://192.168.1.41:5000/voucher?transaction_id={transaction_id}&type={type_param}"
             
             success_msg = "✅ Data Saved!"
             # for key, value in fields.items():

@@ -157,6 +157,40 @@ async function getImageDimensions(base64) {
     });
 }
 
+async function fetchTelegramReceipt(transactionId) {
+    try {
+        const response = await fetch(`/get_telegram_receipt/${transactionId}`);
+        if (!response.ok) {
+            throw new Error('Failed to fetch Telegram receipt');
+        }
+        const blob = await response.blob();
+        return await readBlobAsBase64(blob);
+    } catch (err) {
+        console.warn('Could not fetch Telegram receipt:', err);
+        return null;
+    }
+}
+
+function readBlobAsBase64(blob) {
+    return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+    });
+}
+
+function getFormatFromDataUrl(dataUrl) {
+    if (!dataUrl) return 'JPEG';
+    const match = dataUrl.match(/^data:image\/([a-zA-Z+]+);base64,/);
+    if (match && match[1]) {
+        const ext = match[1].toUpperCase();
+        if (ext === 'JPG') return 'JPEG';
+        return ext;
+    }
+    return 'JPEG';
+}
+
 async function savePDF(recordId, callback) {
     if (typeof callback !== 'function') {
         console.error('❌ Callback must be a function.');
@@ -187,7 +221,7 @@ async function savePDF(recordId, callback) {
         // Get signature data - could be text or image
         let signatureText = document.getElementById('receiver_signature')?.value.trim();
         let signatureImageBase64 = null;
-        
+
         // Check if there's a signature image container (meaning it's a drawn signature)
         const signatureImageContainer = document.getElementById('receiver_signature_container');
         if (signatureImageContainer) {
@@ -207,52 +241,127 @@ async function savePDF(recordId, callback) {
         const location = document.getElementById('location')?.value.trim();
         const justification = document.getElementById('reason')?.value.trim();
         const receiptInput = document.getElementById('additional_receipt');
-        
+
         if (!transactionId || !amount || !date || !time || !vendor || !location || !justification || !fullName || !signatureText) {
             console.warn('Missing required fields');
             alert('Please fill all required fields.');
             callback(null);
             return;
         }
-        
+
         console.log('Form fields validated successfully');
-        
+
         // Use the permanent stamp instead of the upload field
         const stampBase64 = await fetchStampImage();
-        const receiptBase64 = await readFileAsBase64(receiptInput);
+        const additionalReceiptBase64 = await readFileAsBase64(receiptInput);
+        
+        let telegramReceiptBase64 = null;
+        if (transactionId) {
+            console.log('Fetching Telegram receipt for transaction:', transactionId);
+            telegramReceiptBase64 = await fetchTelegramReceipt(transactionId);
+        }
+        
         const voucherImageBase64 = await fetchVoucherImage(recordId);
-        console.log('Files read:', { stampBase64: !!stampBase64, receiptBase64: !!receiptBase64, voucherImageBase64: !!voucherImageBase64 });
+        console.log('Files read:', { 
+            stampBase64: !!stampBase64, 
+            telegramReceiptBase64: !!telegramReceiptBase64, 
+            additionalReceiptBase64: !!additionalReceiptBase64, 
+            voucherImageBase64: !!voucherImageBase64 
+        });
 
         const doc = new jsPDF('p', 'mm', 'a4');
         const pageWidth = doc.internal.pageSize.getWidth();
         const pageHeight = doc.internal.pageSize.getHeight();
 
-        let totalPages = 2;
-        if (voucherImageBase64) totalPages++;
-        if (receiptBase64) totalPages++;
-        
         const selectedJustification = justificationMap[justification] || '';
 
-        // Page generation with order: Receipt → Voucher → Justification pages
-        for (let page = 1; page <= totalPages; page++) {
-            if (page > 1) doc.addPage();
-            drawHeader(doc, pageWidth);
-            drawFooter(doc, page, totalPages, pageWidth, pageHeight);
+        // Dynamically build the page sequence based on user's concept:
+        // 1. Telegram Receipt (First Page)
+        // 2. Additional Receipt (Second Page if manually uploaded)
+        // 3. Voucher Snapshot (Third Page, or Second if no additional receipt)
+        // 4. Justification Page 1
+        // 5. Justification Page 2
+        let pages = [];
+        if (telegramReceiptBase64) {
+            pages.push({ type: 'telegram_receipt', data: telegramReceiptBase64 });
+        }
+        if (additionalReceiptBase64) {
+            pages.push({ type: 'additional_receipt', data: additionalReceiptBase64 });
+        }
+        if (voucherImageBase64) {
+            pages.push({ type: 'voucher', data: voucherImageBase64 });
+        }
+        pages.push({ type: 'justification1' });
+        pages.push({ type: 'justification2' });
 
-            if (page === 1 && receiptBase64) {
-                // RECEIPT PAGE
+        const totalPages = pages.length;
+
+        // Page generation loop
+        for (let i = 0; i < totalPages; i++) {
+            const pageNum = i + 1;
+            if (i > 0) doc.addPage();
+            drawHeader(doc, pageWidth);
+            drawFooter(doc, pageNum, totalPages, pageWidth, pageHeight);
+
+            const pageItem = pages[i];
+
+            if (pageItem.type === 'telegram_receipt') {
+                // TELEGRAM RECEIPT PAGE
                 doc.setFont('times', 'bold');
                 doc.setFontSize(16);
-                doc.text('Attached Receipt', pageWidth / 2, 50, { align: 'center' });
+                doc.text('Telegram Receipt', pageWidth / 2, 50, { align: 'center' });
 
                 const marginTop = 60;
                 const marginBottom = 50;
+                const marginHorizontal = 10;
+                const availableWidth = pageWidth - 2 * marginHorizontal;
                 const availableHeight = pageHeight - marginTop - marginBottom;
-                const availableWidth = pageWidth - 20;
 
-                doc.addImage(receiptBase64, 'JPEG', 10, marginTop, availableWidth, availableHeight);
-            
-            } else if ((page === 1 && !receiptBase64 && voucherImageBase64) || (page === 2 && receiptBase64 && voucherImageBase64)) {
+                const { width: naturalWidth, height: naturalHeight } = await getImageDimensions(pageItem.data);
+                if (naturalWidth === 0 || naturalHeight === 0) {
+                    console.warn('Invalid Telegram receipt image dimensions');
+                    doc.text('Error: Unable to load receipt image', pageWidth / 2, pageHeight / 2, { align: 'center' });
+                } else {
+                    const scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
+                    const imgWidth = naturalWidth * scale;
+                    const imgHeight = naturalHeight * scale;
+                    
+                    const imgX = (pageWidth - imgWidth) / 2;
+                    const imgY = marginTop + (availableHeight - imgHeight) / 2;
+
+                    const format = getFormatFromDataUrl(pageItem.data);
+                    doc.addImage(pageItem.data, format, imgX, imgY, imgWidth, imgHeight, '', 'FAST');
+                }
+
+            } else if (pageItem.type === 'additional_receipt') {
+                // ADDITIONAL RECEIPT PAGE
+                doc.setFont('times', 'bold');
+                doc.setFontSize(16);
+                doc.text('Additional Receipt', pageWidth / 2, 50, { align: 'center' });
+
+                const marginTop = 60;
+                const marginBottom = 50;
+                const marginHorizontal = 10;
+                const availableWidth = pageWidth - 2 * marginHorizontal;
+                const availableHeight = pageHeight - marginTop - marginBottom;
+
+                const { width: naturalWidth, height: naturalHeight } = await getImageDimensions(pageItem.data);
+                if (naturalWidth === 0 || naturalHeight === 0) {
+                    console.warn('Invalid additional receipt image dimensions');
+                    doc.text('Error: Unable to load additional receipt image', pageWidth / 2, pageHeight / 2, { align: 'center' });
+                } else {
+                    const scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
+                    const imgWidth = naturalWidth * scale;
+                    const imgHeight = naturalHeight * scale;
+                    
+                    const imgX = (pageWidth - imgWidth) / 2;
+                    const imgY = marginTop + (availableHeight - imgHeight) / 2;
+
+                    const format = getFormatFromDataUrl(pageItem.data);
+                    doc.addImage(pageItem.data, format, imgX, imgY, imgWidth, imgHeight, '', 'FAST');
+                }
+
+            } else if (pageItem.type === 'voucher') {
                 // VOUCHER SNAPSHOT PAGE - CENTERED
                 doc.setFont('times', 'bold');
                 doc.setFontSize(16);
@@ -264,7 +373,7 @@ async function savePDF(recordId, callback) {
                 const availableWidth = pageWidth - 2 * marginHorizontal;
                 const availableHeight = pageHeight - marginTop - marginBottom;
 
-                const { width: naturalWidth, height: naturalHeight } = await getImageDimensions(voucherImageBase64);
+                const { width: naturalWidth, height: naturalHeight } = await getImageDimensions(pageItem.data);
                 if (naturalWidth === 0 || naturalHeight === 0) {
                     console.warn('Invalid voucher image dimensions');
                     doc.text('Error: Unable to load voucher image', pageWidth / 2, pageHeight / 2, { align: 'center' });
@@ -273,18 +382,15 @@ async function savePDF(recordId, callback) {
                     const scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
                     const imgWidth = naturalWidth * scale;
                     const imgHeight = naturalHeight * scale;
-                    
+
                     // Center the image
                     const imgX = (pageWidth - imgWidth) / 2;
                     const imgY = marginTop + (availableHeight - imgHeight) / 2;
 
-                    doc.addImage(voucherImageBase64, 'PNG', imgX, imgY, imgWidth, imgHeight, '', 'FAST');
+                    doc.addImage(pageItem.data, 'PNG', imgX, imgY, imgWidth, imgHeight, '', 'FAST');
                 }
 
-            } else if ((page === 1 && !receiptBase64 && !voucherImageBase64) || 
-                      (page === 2 && !voucherImageBase64 && receiptBase64) || 
-                      (page === 3 && receiptBase64 && voucherImageBase64) ||
-                      (page === 3 && !receiptBase64 && voucherImageBase64)) {
+            } else if (pageItem.type === 'justification1') {
                 // MAIN JUSTIFICATION LETTER - FIRST PART
                 doc.setFont('times', 'normal');
                 doc.setFontSize(12);
@@ -360,7 +466,7 @@ async function savePDF(recordId, callback) {
                 });
                 doc.setTextColor(0, 0, 0);
 
-            } else {
+            } else if (pageItem.type === 'justification2') {
                 // JUSTIFICATION CONTINUATION + SIGNATURE
                 let y = 70;
                 const fourth = justifications[3];
@@ -393,7 +499,7 @@ async function savePDF(recordId, callback) {
                     doc.setFont('times', 'bold');
                     doc.setFontSize(12);
                     doc.text('Signature:', 20, y += 12);
-                    
+
                     // Get image dimensions and add it to the PDF
                     const { width: imgWidth, height: imgHeight } = await getImageDimensions(signatureImageBase64);
                     if (imgWidth > 0 && imgHeight > 0) {
@@ -403,7 +509,7 @@ async function savePDF(recordId, callback) {
                         const scale = Math.min(maxWidth / imgWidth, maxHeight / imgHeight, 1);
                         const finalWidth = imgWidth * scale;
                         const finalHeight = imgHeight * scale;
-                        
+
                         doc.addImage(signatureImageBase64, 'PNG', 20, y += 5, finalWidth, finalHeight);
                         y += finalHeight + 5;
                     }
@@ -434,7 +540,7 @@ async function savePDF(recordId, callback) {
         const safeName = fullName.replace(/\s+/g, '_');
         const fileName = `Justification_${safeName}_${Date.now()}.pdf`;
         console.log('Saving PDF as:', fileName);
-        
+
         // Generate PDF as base64
         const pdfBase64 = doc.output('datauristring').split(',')[1];
         console.log('PDF base64 generated, length:', pdfBase64.length);
@@ -444,23 +550,23 @@ async function savePDF(recordId, callback) {
             // If there's an uploaded PDF, we'll modify it to include the voucher image
             if (receiptInput.files.length > 0) {
                 const uploadedPdfFile = receiptInput.files[0];
-                
+
                 // Create FormData to send both the uploaded PDF and voucher image to server
                 const formData = new FormData();
                 formData.append('uploadedPdf', uploadedPdfFile);
                 formData.append('voucherImage', voucherImageBase64);
                 formData.append('recordId', recordId);
                 formData.append('transactionId', transactionId);
-                
+
                 // Send to server to modify the PDF and return it
                 const response = await fetch('/modify_pdf_with_voucher', {
                     method: 'POST',
                     body: formData
                 });
-                
+
                 if (response.ok) {
                     const blob = await response.blob();
-                    
+
                     // Download the modified PDF
                     const downloadLink = document.createElement('a');
                     downloadLink.href = URL.createObjectURL(blob);
@@ -468,22 +574,22 @@ async function savePDF(recordId, callback) {
                     document.body.appendChild(downloadLink);
                     downloadLink.click();
                     downloadLink.remove();
-                    
+
                     // Show message that PDF has been downloaded
                     alert("✅ GST Bill PDF with voucher image downloaded!");
-                    
+
                     // Convert blob to base64 for email
                     const reader = new FileReader();
-                    reader.onload = function() {
+                    reader.onload = function () {
                         const modifiedPdfBase64 = reader.result.split(',')[1];
-                        
+
                         // Send email with the modified PDF only for GST bill
                         const recipients = [
                             "sethytrinatha25@gmail.com",
                             "jsjitesh26@gmail.com",
                             // "sheetal@bariflolabs.com"
                         ];
-                        
+
                         fetch('/send_pdf_email', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
@@ -493,20 +599,20 @@ async function savePDF(recordId, callback) {
                                 recipients
                             })
                         })
-                        .then(res => res.json())
-                        .then(data => {
-                            if (data.success) {
-                                alert('✅ Mail sent successfully!');
-                            } else {
-                                alert('⚠️ Failed to send email.');
-                            }
-                            callback({ pdfBase64: modifiedPdfBase64, fileName: `GST_Bill_${transactionId}_with_voucher.pdf` });
-                        })
-                        .catch(err => {
-                            console.error('Error sending PDF email:', err);
-                            alert('❌ Error sending email.');
-                            callback({ pdfBase64: modifiedPdfBase64, fileName: `GST_Bill_${transactionId}_with_voucher.pdf` });
-                        });
+                            .then(res => res.json())
+                            .then(data => {
+                                if (data.success) {
+                                    alert('✅ Mail sent successfully!');
+                                } else {
+                                    alert('⚠️ Failed to send email.');
+                                }
+                                callback({ pdfBase64: modifiedPdfBase64, fileName: `GST_Bill_${transactionId}_with_voucher.pdf` });
+                            })
+                            .catch(err => {
+                                console.error('Error sending PDF email:', err);
+                                alert('❌ Error sending email.');
+                                callback({ pdfBase64: modifiedPdfBase64, fileName: `GST_Bill_${transactionId}_with_voucher.pdf` });
+                            });
                     };
                     reader.readAsDataURL(blob);
                 } else {
@@ -517,17 +623,17 @@ async function savePDF(recordId, callback) {
                     document.body.appendChild(downloadLink);
                     downloadLink.click();
                     downloadLink.remove();
-                    
+
                     alert("✅ Uploaded GST Bill PDF downloaded!");
                     callback(null);
                 }
             } else {
                 // If no PDF was uploaded, save the generated PDF
                 doc.save(fileName);
-                
+
                 // Show message that PDF has been downloaded
                 alert("✅ Justification PDF downloaded!");
-                
+
                 // Send email with the generated PDF for GST bill after download
                 setTimeout(() => {
                     const recipients = [
@@ -545,29 +651,29 @@ async function savePDF(recordId, callback) {
                             recipients
                         })
                     })
-                    .then(res => res.json())
-                    .then(data => {
-                        if (data.success) {
-                            alert('✅ Mail sent successfully!');
-                        } else {
-                            alert('⚠️ Failed to send email.');
-                        }
-                        callback({ pdfBase64: pdfBase64, fileName: fileName });
-                    })
-                    .catch(err => {
-                        console.error('Error sending PDF email:', err);
-                        alert('❌ Error sending email.');
-                        callback({ pdfBase64: pdfBase64, fileName: fileName });
-                    });
+                        .then(res => res.json())
+                        .then(data => {
+                            if (data.success) {
+                                alert('✅ Mail sent successfully!');
+                            } else {
+                                alert('⚠️ Failed to send email.');
+                            }
+                            callback({ pdfBase64: pdfBase64, fileName: fileName });
+                        })
+                        .catch(err => {
+                            console.error('Error sending PDF email:', err);
+                            alert('❌ Error sending email.');
+                            callback({ pdfBase64: pdfBase64, fileName: fileName });
+                        });
                 }, 500); // Reduced delay to ensure download completes
             }
         } else {
             // For non-GST mode, just download the generated PDF as before
             doc.save(fileName);
-            
+
             // Show message that PDF has been downloaded
             alert("✅ Justification PDF downloaded!");
-            
+
             // Send email with the generated PDF after download
             setTimeout(() => {
                 const recipients = [
@@ -585,20 +691,20 @@ async function savePDF(recordId, callback) {
                         recipients
                     })
                 })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.success) {
-                        alert('✅ Mail sent successfully!');
-                    } else {
-                        alert('⚠️ Failed to send email.');
-                    }
-                    callback({ pdfBase64: pdfBase64, fileName: fileName });
-                })
-                .catch(err => {
-                    console.error('Error sending PDF email:', err);
-                    alert('❌ Error sending email.');
-                    callback({ pdfBase64: pdfBase64, fileName: fileName });
-                });
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.success) {
+                            alert('✅ Mail sent successfully!');
+                        } else {
+                            alert('⚠️ Failed to send email.');
+                        }
+                        callback({ pdfBase64: pdfBase64, fileName: fileName });
+                    })
+                    .catch(err => {
+                        console.error('Error sending PDF email:', err);
+                        alert('❌ Error sending email.');
+                        callback({ pdfBase64: pdfBase64, fileName: fileName });
+                    });
             }, 500); // Reduced delay to ensure download completes
         }
     } catch (err) {

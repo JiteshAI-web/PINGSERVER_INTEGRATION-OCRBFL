@@ -43,9 +43,12 @@
     }
 
     function showBanner(message, type) {
+        if (type !== "success") {
+            return;
+        }
         const element = ensureBanner();
         element.textContent = message;
-        setBannerStyle(element, type || "warning");
+        setBannerStyle(element, type);
         element.style.display = "block";
     }
 

@@ -902,6 +902,25 @@ def get_uploaded_pdf(record_id):
         logging.error(f"❌ Error retrieving PDF: {e}")
         return "Server error", 500
 
+# New route to fetch the telegram receipt image
+@voucher_app.route('/get_telegram_receipt/<transaction_id>')
+def get_telegram_receipt(transaction_id):
+    try:
+        conn = psycopg2.connect(**DATABASE_CONFIG)
+        cur = conn.cursor()
+        cur.execute('SELECT receipt_image FROM extracted_receipts WHERE transaction_id = %s ORDER BY created_at DESC LIMIT 1', (transaction_id,))
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        
+        if row and row[0]:
+            return send_file(BytesIO(row[0]), mimetype='image/jpeg', as_attachment=False)
+        else:
+            return "No receipt image found", 404
+    except Exception as e:
+        logging.error(f"❌ Error retrieving telegram receipt image: {e}")
+        return "Server error", 500
+
 # New route to fetch the last page of the uploaded PDF
 @voucher_app.route('/get_last_page_pdf/<int:record_id>')
 def get_last_page_pdf(record_id):
