@@ -277,7 +277,7 @@ def health():
         {
             "name": "Voucher server",
             "type": "http",
-            "url": "http://192.168.1.2:5000/voucher",
+            "url": "http://192.168.1.6:5000/voucher",
         },
         {
             "name": "Database",
