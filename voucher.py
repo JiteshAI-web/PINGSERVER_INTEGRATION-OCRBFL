@@ -1164,6 +1164,6 @@ def modify_pdf_with_voucher():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 # Run
-def run_voucher_app(host='0.0.0.0', port=5001, use_reloader=False):
+def run_voucher_app(host='0.0.0.0', port=5000, use_reloader=False):
     init_db()
     voucher_app.run(host=host, port=port, use_reloader=use_reloader)
