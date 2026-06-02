@@ -133,7 +133,7 @@ def send_telegram_notification(transaction_id, account_name, amount):
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-        CHAT_IDS = [-1003283341507]  # Your existing chat IDs from main.py
+        CHAT_IDS = [-1002550870686]  # Your existing chat IDs from main.py
         
         message = (
             f"✅ **Justification Letter Generated**\n"
@@ -168,7 +168,7 @@ def send_gst_bill_notification(transaction_id, account_name, amount):
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-        CHAT_IDS = [-1003283341507]  # Your existing chat IDs from main.py
+        CHAT_IDS = [-1002550870686]  # Your existing chat IDs from main.py
         
         message = (
             f"✅ **GST Bill Generated**\n"
