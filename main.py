@@ -64,7 +64,7 @@ user_state = {}
 CHAT_IDS = [-1002550870686]
 SERVER_CONNECTIVITY_TARGETS = [
     {"name": "Telegram API", "type": "http", "url": lambda: f"https://api.telegram.org/bot{BOT_TOKEN}/getMe"},
-    {"name": "Voucher server", "type": "http", "url": lambda: "http://192.168.1.41:5000/voucher"},
+    {"name": "Voucher server", "type": "http", "url": lambda: "https://accounts.bc-pl.com/voucher"},
 ]
 DEVICE_CONNECTION_SLOW_SECONDS = 8
 RESTORE_CHECK_INTERVAL_SECONDS = 5
