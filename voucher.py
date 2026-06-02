@@ -965,8 +965,8 @@ def send_pdf_email():
 def send_pdf_email_multiple(pdf_bytes, file_name, recipients):
     SMTP_SERVER = 'smtp.gmail.com'
     SMTP_PORT = 587
-    SMTP_USER = os.getenv('SMTP_USER', 'jiteshmohapatra2000@gmail.com')
-    SMTP_PASS = os.getenv('SMTP_PASS', 'yfnqywxmgdynhjms')
+    SMTP_USER = os.getenv('SMTP_USER', 'bariflolabs@gmail.com')
+    SMTP_PASS = os.getenv('SMTP_PASS', 'bfmiybapisebaogu')
 
     msg = EmailMessage()
     msg['Subject'] = 'Payment Voucher PDF'
@@ -1164,6 +1164,6 @@ def modify_pdf_with_voucher():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 # Run
-def run_voucher_app(host='0.0.0.0', port=5000, use_reloader=False):
+def run_voucher_app(host='0.0.0.0', port=5001, use_reloader=False):
     init_db()
     voucher_app.run(host=host, port=port, use_reloader=use_reloader)
