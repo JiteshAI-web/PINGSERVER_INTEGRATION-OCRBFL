@@ -585,9 +585,9 @@ async function savePDF(recordId, callback) {
 
                         // Send email with the modified PDF only for GST bill
                         const recipients = [
-                            "sethytrinatha25@gmail.com",
-                            "jsjitesh26@gmail.com",
-                            // "sheetal@bariflolabs.com"
+                            // "sethytrinatha25@gmail.com",
+                            // "jsjitesh26@gmail.com",
+                            "sheetal@bariflolabs.com"
                         ];
 
                         fetch('/send_pdf_email', {
@@ -637,9 +637,9 @@ async function savePDF(recordId, callback) {
                 // Send email with the generated PDF for GST bill after download
                 setTimeout(() => {
                     const recipients = [
-                        "sethytrinatha25@gmail.com",
-                        "jsjitesh26@gmail.com",
-                        // "sheetal@bariflolabs.com"
+                        // "sethytrinatha25@gmail.com",
+                        // "jsjitesh26@gmail.com",
+                        "sheetal@bariflolabs.com"
                     ];
 
                     fetch('/send_pdf_email', {
@@ -677,9 +677,9 @@ async function savePDF(recordId, callback) {
             // Send email with the generated PDF after download
             setTimeout(() => {
                 const recipients = [
-                    "sethytrinatha25@gmail.com",
-                    "jsjitesh26@gmail.com",
-                    // "sheetal@bariflolabs.com"
+                    // "sethytrinatha25@gmail.com",
+                    // "jsjitesh26@gmail.com",
+                    "sheetal@bariflolabs.com"
                 ];
 
                 fetch('/send_pdf_email', {
