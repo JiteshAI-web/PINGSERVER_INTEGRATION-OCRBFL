@@ -168,9 +168,7 @@ def send_gst_bill_notification(transaction_id, account_name, amount):
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-        CHAT_IDS = [-1003283341507
-        
-        ]  # Your existing chat IDs from main.py
+        CHAT_IDS = [-1003283341507]  # Your existing chat IDs from main.py
         
         message = (
             f"✅ **GST Bill Generated**\n"
@@ -277,7 +275,7 @@ def health():
         {
             "name": "Voucher server",
             "type": "http",
-            "url": "http://192.168.1.6:5000/voucher",
+            "url": "https://accounts.bc-pl.com/voucher",
         },
         {
             "name": "Database",
