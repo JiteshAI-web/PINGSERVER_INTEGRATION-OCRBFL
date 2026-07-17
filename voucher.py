@@ -42,10 +42,10 @@ LOGO_PATH = "static/logo.png"
 
 # Database Config
 DATABASE_CONFIG = {
-    'host': os.getenv('DB_HOST', 'vertoxlabsdb.postgres.database.azure.com'),
+    'host': os.getenv('DB_HOST', '122.176.31.88'),
     'database': os.getenv('DB_NAME', 'Bfl_ocr'),
-    'user': os.getenv('DB_USER', 'Vertoxlabs1987Bfl'),
-    'password': os.getenv('DB_PASSWORD', 'Vtx@1987#2026#Bfl@'),
+    'user': os.getenv('DB_USER', 'bariflo'),
+    'password': os.getenv('DB_PASSWORD', 'Bariflo@2401'),
 }
 
 # Logging
