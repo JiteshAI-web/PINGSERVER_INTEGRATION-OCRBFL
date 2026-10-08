@@ -21,3 +21,8 @@ PyPDF2==3.0.1
 opencv-python==4.6.0.66
 paddlepaddle==2.6.2
 paddleocr==2.7.3
+
+# Google API
+google-api-python-client
+google-auth-httplib2
+google-auth-oauthlib
