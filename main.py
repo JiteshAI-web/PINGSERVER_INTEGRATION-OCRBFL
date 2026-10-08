@@ -11,6 +11,9 @@ import numpy as np
 from datetime import datetime, timezone
 from io import BytesIO
 from dotenv import load_dotenv
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 
 from telegram import (
     Update,
@@ -39,7 +42,7 @@ from flask import Flask
 from voucher import voucher_app, run_voucher_app, get_last_24h_status
 
 # DB operations
-from database import init_db, insert_extracted_receipt, insert_or_update_brochure, register_user, get_user_by_email
+from database import init_db, insert_extracted_receipt, insert_or_update_brochure, register_user, get_user_by_email, assign_receipt_to_user, is_transaction_completed
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from connectivity import check_connectivity, format_status_line
@@ -308,6 +311,54 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [["start"]]
     reply_markup = ReplyKeyboardMarkup(keyboard, resize_keyboard=True, one_time_keyboard=False)
     await update.message.reply_text("📸 Send a receipt image (UPI, Voucher, or GST Bill):", reply_markup=reply_markup)
+
+async def check_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handler for the /pending command to show pending tasks instantly."""
+    status_text = get_last_24h_status()
+    await update.message.reply_text(status_text)
+
+
+async def handle_pdf(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle direct PDF uploads in the Telegram group."""
+    try:
+        from gdrive import upload_pdf_to_gdrive
+        
+        document = update.message.document
+        
+        # Ensure it's a PDF
+        if document.mime_type != 'application/pdf':
+            await update.message.reply_text("⚠️ Please upload a PDF file.")
+            return
+            
+        file_name = document.file_name or f"document_{datetime.now().strftime('%Y%m%d%H%M%S')}.pdf"
+        
+        processing_msg = await update.message.reply_text(f"⏳ Uploading {file_name} to Google Drive...")
+        
+        # Download file
+        file = await context.bot.get_file(document.file_id)
+        file_bytes = await file.download_as_bytearray()
+        
+        # Upload to Google Drive
+        import asyncio
+        loop = asyncio.get_running_loop()
+        month_name = datetime.now().strftime("%m - %B")
+        
+        success = await loop.run_in_executor(
+            None, 
+            upload_pdf_to_gdrive, 
+            file_bytes, 
+            file_name, 
+            month_name
+        )
+        
+        if success:
+            await processing_msg.edit_text("✅ Successfully uploaded")
+        else:
+            await processing_msg.edit_text(f"❌ Failed to upload {file_name} to Google Drive.")
+            
+    except Exception as e:
+        logger.error(f"❌ Error handling PDF upload: {e}")
+        await update.message.reply_text("❌ An error occurred while processing the document.")
 
 
 async def handle_image(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -680,8 +731,66 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await process_receipt(query, user_id, category=data)
             return
 
+    if data.startswith("tag_"):
+        parts = data.split("_", 2)
+        if len(parts) == 3:
+            name = parts[1]
+            txn_id = parts[2]
+            
+            if name in MEMBER_EMAILS:
+                email_address = MEMBER_EMAILS[name]
+                
+                # Try to extract the original link from the message text
+                original_text = query.message.text
+                link_match = re.search(r'(http://[^\s]+)', original_text)
+                link = link_match.group(1) if link_match else f"https://accounts.bc-pl.com/voucher?transaction_id={txn_id}&type=PhonePe"
+                
+                # Update telegram message FIRST for instant UI response
+                new_text = original_text + f"\n\n📌 **Assigned to:** {name}"
+                await query.edit_message_text(new_text)
+                
+                # Save assignment to database
+                await asyncio.to_thread(assign_receipt_to_user, txn_id, name)
+                
+                # Send email in background so it doesn't block the bot
+                asyncio.create_task(asyncio.to_thread(send_reminder_email, email_address, name, link))
+        return
+
     return
 
+MEMBER_EMAILS = {
+    "Navalkishore Sharma": "res21.bariflo@outlook.com",
+    "Sankar Patra": "lathe.bariflo@outlook.com",
+    "Bhagabatiprasad Deo": "bhagabati.deo@bariflolabs.com",
+    "Saurabha Panda": "saurabh@bariflolabs.com"
+}
+
+def send_reminder_email(to_email, name, link):
+    """Sends a reminder email to a tagged member"""
+    try:
+        SMTP_SERVER = 'smtp.gmail.com'
+        SMTP_PORT = 587
+        SMTP_USER = os.getenv('SMTP_USER', 'bariflolabs@gmail.com')
+        SMTP_PASS = os.getenv('SMTP_PASS', 'bfmiybapisebaogu')
+        
+        msg = MIMEMultipart()
+        msg['From'] = SMTP_USER
+        msg['To'] = to_email
+        msg['Subject'] = f"Action Required: Voucher Needs to be Filled ({name})"
+        
+        body = f"Hello {name},\n\nYou have been tagged in the Telegram group to fill out a voucher.\n\nPlease click the link below to fill it out:\n{link}\n\nThank you,\nBariflo Bot"
+        msg.attach(MIMEText(body, 'plain'))
+        
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as smtp:
+            smtp.starttls()
+            smtp.login(SMTP_USER, SMTP_PASS)
+            smtp.send_message(msg)
+            
+        logger.info(f"✅ Reminder email sent to {to_email}")
+        return True
+    except Exception as e:
+        logger.error(f"❌ Failed to send reminder email to {to_email}: {e}")
+        return False
 
 async def process_receipt(query, user_id, category):
     try:
@@ -703,8 +812,18 @@ async def process_receipt(query, user_id, category):
                 except ValueError:
                     continue
 
+        transaction_id = fields.get('Transaction ID', 'unknown')
+        
         receipt_image_bytes = user_images.get(user_id)
-        record_id = insert_extracted_receipt(user_id, category, fields, receipt_image_bytes)
+        
+        telegram_message_id = str(query.message.message_id) if query.message else None
+        telegram_chat_id = str(query.message.chat_id) if query.message else None
+        
+        record_id = insert_extracted_receipt(
+            user_id, category, fields, receipt_image_bytes, 
+            telegram_message_id=telegram_message_id, 
+            telegram_chat_id=telegram_chat_id
+        )
         if record_id:
             transaction_id = fields.get('Transaction ID', 'unknown')
             type_param = category if not category.startswith("gstbill") else "gstbill"
@@ -715,7 +834,13 @@ async def process_receipt(query, user_id, category):
                 # success_msg += f"• {key}: {value}\n"
             success_msg += f"\n\n fill voucher:🌐 {link}"
             
-            await query.edit_message_text(success_msg)
+            # Create Tag Buttons
+            keyboard = []
+            for name in MEMBER_EMAILS.keys():
+                keyboard.append([InlineKeyboardButton(f"🏷 Tag {name}", callback_data=f"tag_{name}_{transaction_id}")])
+            reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
+            
+            await query.edit_message_text(success_msg, reply_markup=reply_markup)
             
             if user_id in user_images:
                 del user_images[user_id]
@@ -781,7 +906,9 @@ if __name__ == "__main__":
         logger.info("Building Telegram bot...")
         app_telegram = ApplicationBuilder().token(BOT_TOKEN).build()
         app_telegram.add_handler(CommandHandler("start", start))
+        app_telegram.add_handler(CommandHandler("pending", check_pending))
         app_telegram.add_handler(MessageHandler(filters.PHOTO, handle_image))
+        app_telegram.add_handler(MessageHandler(filters.Document.PDF, handle_pdf))
         app_telegram.add_handler(CallbackQueryHandler(handle_callback))
         app_telegram.add_handler(MessageHandler(filters.TEXT & (~filters.COMMAND), start))
         

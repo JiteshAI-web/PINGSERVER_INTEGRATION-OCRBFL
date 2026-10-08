@@ -9,7 +9,7 @@ load_dotenv()
 
 # === Database Configuration ===
 DATABASE_CONFIG = {
-    'host': os.getenv("DB_HOST", '122.176.31.88'),
+    'host': os.getenv("DB_HOST", '192.168.1.199'),
     'database': os.getenv("DB_NAME", 'Bfl_ocr'),
     'user': os.getenv("DB_USER", 'bariflo'),
     'password': os.getenv("DB_PASSWORD", 'Bariflo@2401'),
@@ -33,6 +33,7 @@ def init_db():
                 person_name TEXT,
                 upi_id TEXT NULL,
                 receipt_image BYTEA NULL,
+                assigned_to VARCHAR(50) NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         ''')
@@ -127,12 +128,76 @@ def init_db():
             ''')
             logging.info("✅ Added receipt_image column to extracted_receipts table")
             
+        # Check and add assigned_to column to extracted_receipts if it doesn't exist
+        cur.execute("""
+            SELECT column_name 
+            FROM information_schema.columns 
+            WHERE table_name='extracted_receipts' AND column_name='assigned_to';
+        """)
+        
+        if not cur.fetchone():
+            cur.execute('''
+                ALTER TABLE extracted_receipts 
+                ADD COLUMN assigned_to VARCHAR(50) NULL;
+            ''')
+            logging.info("✅ Added assigned_to column to extracted_receipts table")
+            
+        # Check and add telegram_message_id and telegram_chat_id columns
+        cur.execute("""
+            SELECT column_name 
+            FROM information_schema.columns 
+            WHERE table_name='extracted_receipts' AND column_name='telegram_message_id';
+        """)
+        if not cur.fetchone():
+            cur.execute('''
+                ALTER TABLE extracted_receipts 
+                ADD COLUMN telegram_message_id VARCHAR(50) NULL,
+                ADD COLUMN telegram_chat_id VARCHAR(50) NULL;
+            ''')
+            logging.info("✅ Added telegram tracking columns to extracted_receipts table")
+            
         conn.commit()
         cur.close()
         conn.close()
         logging.info("✅ Database initialized successfully.")
     except Exception as e:
         logging.error(f"❌ Error initializing database: {e}")
+
+def assign_receipt_to_user(transaction_id, name):
+    """Assign a receipt to a specific user"""
+    try:
+        conn = psycopg2.connect(**DATABASE_CONFIG)
+        cur = conn.cursor()
+        
+        cur.execute('''
+            UPDATE extracted_receipts
+            SET assigned_to = %s
+            WHERE transaction_id = %s;
+        ''', (name, transaction_id))
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        
+        logging.info(f"✅ Receipt {transaction_id} assigned to {name}")
+        return True
+    except Exception as e:
+        logging.error(f"❌ Failed to assign receipt to user: {e}")
+        return False
+
+def is_transaction_completed(transaction_id):
+    """Check if a transaction has already been completed"""
+    try:
+        conn = psycopg2.connect(**DATABASE_CONFIG)
+        cur = conn.cursor()
+        cur.execute("SELECT status FROM extracted_receipts WHERE transaction_id = %s AND status = 'completed' LIMIT 1", (transaction_id,))
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        return bool(row)
+    except Exception as e:
+        logging.error(f"❌ Error checking transaction status: {e}")
+        return False
 
 def add_signature_image_column():
     """Add signature_image column to users table if it doesn't exist"""
@@ -163,7 +228,7 @@ def add_signature_image_column():
 # Call this function after init_db to ensure column exists
 add_signature_image_column()
 
-def insert_extracted_receipt(user_id, category, fields, receipt_image=None):
+def insert_extracted_receipt(user_id, category, fields, receipt_image=None, telegram_message_id=None, telegram_chat_id=None):
     """Insert extracted receipt data and return the record ID"""
     try:
         conn = psycopg2.connect(**DATABASE_CONFIG)
@@ -172,8 +237,8 @@ def insert_extracted_receipt(user_id, category, fields, receipt_image=None):
         # ✅ FIXED: Add RETURNING id to get the inserted record ID
         cur.execute('''
             INSERT INTO extracted_receipts (
-                user_id, category, amount, datetime, transaction_id, person_name, upi_id, status, receipt_image
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                user_id, category, amount, datetime, transaction_id, person_name, upi_id, status, receipt_image, telegram_message_id, telegram_chat_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id;
         ''', (
             user_id,
@@ -184,7 +249,9 @@ def insert_extracted_receipt(user_id, category, fields, receipt_image=None):
             fields.get("Person Name"),
             fields.get("UPI ID"),
             fields.get("status", "pending"),  # Default to 'pending'
-            receipt_image
+            receipt_image,
+            telegram_message_id,
+            telegram_chat_id
         ))
         
         # ✅ FIXED: Get the returned record ID

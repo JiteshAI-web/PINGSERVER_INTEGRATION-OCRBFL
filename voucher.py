@@ -42,7 +42,7 @@ LOGO_PATH = "static/logo.png"
 
 # Database Config
 DATABASE_CONFIG = {
-    'host': os.getenv('DB_HOST', '122.176.31.88'),
+    'host': os.getenv('DB_HOST', '192.168.1.199'),
     'database': os.getenv('DB_NAME', 'Bfl_ocr'),
     'user': os.getenv('DB_USER', 'bariflo'),
     'password': os.getenv('DB_PASSWORD', 'Bariflo@2401'),
@@ -128,22 +128,59 @@ def init_db():
     except Exception as e:
         logging.error(f"❌ Failed to init DB: {e}")
 
-def send_telegram_notification(transaction_id, account_name, amount):
+def send_telegram_notification(transaction_id, account_name, amount, completed_by=None):
     """Send notification to Telegram when voucher is completed"""
     try:
         # Get BOT_TOKEN from environment or hardcode it
         BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
         CHAT_IDS = [-1002550870686]  # Your existing chat IDs from main.py
         
+        # If we know exactly who submitted the form, use their name
+        # Otherwise fall back to who it was assigned to
+        display_name = completed_by
+        
+        if not display_name or display_name == "Unknown":
+            assigned_to = "Unknown"
+            if transaction_id:
+                try:
+                    conn = psycopg2.connect(**DATABASE_CONFIG)
+                    cur = conn.cursor()
+                    cur.execute('SELECT assigned_to FROM extracted_receipts WHERE transaction_id = %s', (transaction_id,))
+                    row = cur.fetchone()
+                    if row and row[0]:
+                        assigned_to = row[0]
+                    cur.close()
+                    conn.close()
+                except Exception as e:
+                    logging.error(f"Failed to fetch assigned_to: {e}")
+            display_name = assigned_to
+            
         message = (
             f"✅ **Justification Letter Generated**\n"
             f"━━━━━━━━━━━━━━━━━━\n"
             f"📋 **Transaction ID:** {transaction_id}\n"
             f"👤 **Account Name:** {account_name}\n"
             f"💰 **Amount:** {amount}\n"
+            f"✅ **Completed By:** {display_name}\n"
             f"📄 **Status:** Completed Successfully\n"
             f"🕒 **Time:** {datetime.now().strftime('%d-%b-%Y %H:%M:%S')}"
         )
+        
+        # Remove the 'Tag' buttons from the original 'Data Saved' message if it wasn't assigned to anyone
+        try:
+            conn = psycopg2.connect(**DATABASE_CONFIG)
+            cur = conn.cursor()
+            cur.execute("SELECT telegram_message_id, telegram_chat_id, assigned_to FROM extracted_receipts WHERE transaction_id = %s ORDER BY created_at DESC LIMIT 1", (transaction_id,))
+            row = cur.fetchone()
+            if row and row[0] and row[1]:
+                # If assigned_to is NULL or empty, just remove the tag buttons (keep the message)
+                if not row[2]:
+                    edit_url = f"https://api.telegram.org/bot{BOT_TOKEN}/editMessageReplyMarkup"
+                    requests.post(edit_url, json={"chat_id": row[1], "message_id": row[0], "reply_markup": {"inline_keyboard": []}})
+            cur.close()
+            conn.close()
+        except Exception as e:
+            logging.error(f"Error removing buttons from previous telegram message: {e}")
         
         url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
         
@@ -722,6 +759,55 @@ def voucher_form():
 def save_voucher():
     try:
         data = request.form
+        transaction_id = data.get("transaction_id")
+        
+        # ⭐ NEW: Prevent Duplicate Submission Check
+        if transaction_id:
+            try:
+                conn_check = psycopg2.connect(**DATABASE_CONFIG)
+                cur_check = conn_check.cursor()
+                cur_check.execute("SELECT status FROM extracted_receipts WHERE transaction_id = %s", (transaction_id,))
+                row = cur_check.fetchone()
+                cur_check.close()
+                conn_check.close()
+                
+                if row and row[0] == 'completed':
+                    try:
+                        import requests
+                        import os
+                        BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+                        
+                        # 1. Remove inline keyboards from all messages for this transaction_id
+                        conn_kb = psycopg2.connect(**DATABASE_CONFIG)
+                        cur_kb = conn_kb.cursor()
+                        cur_kb.execute("SELECT telegram_message_id, telegram_chat_id FROM extracted_receipts WHERE transaction_id = %s AND telegram_message_id IS NOT NULL", (transaction_id,))
+                        rows_kb = cur_kb.fetchall()
+                        cur_kb.close()
+                        conn_kb.close()
+                        
+                        for kb_row in rows_kb:
+                            msg_id, chat_id = kb_row
+                            edit_url = f"https://api.telegram.org/bot{BOT_TOKEN}/editMessageReplyMarkup"
+                            requests.post(edit_url, json={"chat_id": chat_id, "message_id": msg_id, "reply_markup": {"inline_keyboard": []}})
+                            
+                        # 2. Send telegram notification warning
+                        CHAT_IDS = [-5506612959]
+                        message = f"⚠️ **Already saved this data**\n📋 Transaction ID: {transaction_id}"
+                        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+                        for chat_id in CHAT_IDS:
+                            payload = {
+                                "chat_id": chat_id,
+                                "text": message,
+                                "parse_mode": "Markdown"
+                            }
+                            requests.post(url, json=payload)
+                    except Exception as e:
+                        logging.error(f"Error handling duplicate telegram notifications: {e}")
+                        
+                    return jsonify({'success': False, 'already_saved': True}), 200
+            except Exception as e:
+                logging.error(f"Error checking duplicate transaction: {e}")
+
         image_data_url = data.get('image_data')
         header, encoded = image_data_url.split(',', 1)
         image_bytes = base64.b64decode(encoded)
@@ -760,21 +846,25 @@ def save_voucher():
         conn = psycopg2.connect(**DATABASE_CONFIG)
         cur = conn.cursor()
         
+        # ⭐ NEW: Capture additional_receipt bytes
+        additional_receipt_bytes = None
+        additional_receipt_filename = f"justification.pdf"
+        if additional_receipt:
+            additional_receipt_filename = additional_receipt.filename or f"justification.pdf"
+            additional_receipt_bytes = additional_receipt.read()
+            additional_receipt.seek(0)
+            
         # ⭐ CHANGED: Updated INSERT statement with location_lat and location_lng and signature_image
         # Also added logic to extract last page of PDF if it's a GST bill
         last_page_pdf_bytes = None
-        if additional_receipt and data.get('voucher_type') == 'gstbill':
+        if additional_receipt_bytes and data.get('voucher_type') == 'gstbill':
             try:
-                # Read the uploaded PDF
-                pdf_bytes = additional_receipt.read()
-                additional_receipt.seek(0)  # Reset file pointer for database storage
-                
                 # Extract the last page of the PDF
                 from PyPDF2 import PdfReader, PdfWriter
                 from io import BytesIO
                 
                 # Create a PDF reader object
-                pdf_reader = PdfReader(BytesIO(pdf_bytes))
+                pdf_reader = PdfReader(BytesIO(additional_receipt_bytes))
                 
                 # Get the last page
                 if len(pdf_reader.pages) > 0:
@@ -811,7 +901,7 @@ def save_voucher():
             location,          # ⭐ CHANGED: Use location variable
             lat,               # ⭐ NEW: Add latitude
             lng,               # ⭐ NEW: Add longitude
-            additional_receipt.read() if additional_receipt else None,
+            additional_receipt_bytes,
             last_page_pdf_bytes,  # Store the last page of the PDF for GST bills
             data['receiver_signature'],
             signature_image_data,  # Add signature image data
@@ -838,12 +928,33 @@ def save_voucher():
         # ⭐ NEW: Log location info
         if lat and lng:
             logging.info(f"📍 Location saved: {location} ({lat}, {lng})")
+            
+        # ⭐ NEW: Upload additional receipt to Google Drive
+        if additional_receipt_bytes:
+            try:
+                from gdrive import upload_pdf_to_gdrive
+                from datetime import datetime
+                import threading
+                
+                month_name = datetime.now().strftime("%m - %B")
+                print(f"🚀 Triggering background Google Drive upload for {additional_receipt_filename}...")
+                
+                def bg_upload(f_bytes, f_name, m_name):
+                    upload_pdf_to_gdrive(f_bytes, f_name, m_name)
+                    
+                threading.Thread(target=bg_upload, args=(additional_receipt_bytes, additional_receipt_filename, month_name)).start()
+            except Exception as e:
+                print(f"❌ Failed to start Google Drive upload thread: {e}")
+                logging.error(f"❌ Failed to start Google Drive upload thread: {e}")
         
         cur.close()
         conn.close()
 
         # Send Telegram notification for both UPI and GST Bill
         if transaction_id:
+            # Get the username of the person who is currently logged in and submitting this
+            completed_by = session.get('username', 'Unknown')
+            
             # Customize message based on voucher type
             if voucher_type == 'gstbill':
                 send_gst_bill_notification(
@@ -855,7 +966,8 @@ def save_voucher():
                 send_telegram_notification(
                     transaction_id=transaction_id,
                     account_name=data.get('account_name', 'Unknown'),
-                    amount=data.get('amount', '0')
+                    amount=data.get('amount', '0'),
+                    completed_by=completed_by
                 )
 
         return jsonify({"message": "✅ Voucher saved", "record_id": record_id})
@@ -952,6 +1064,23 @@ def send_pdf_email():
             return jsonify({'success': False, 'error': 'Missing PDF or recipients'}), 400
 
         pdf_bytes = base64.b64decode(pdf_base64)
+        
+        # ⭐ NEW: Upload the generated justification PDF to Google Drive
+        try:
+            from gdrive import upload_pdf_to_gdrive
+            from datetime import datetime
+            import threading
+            
+            month_name = datetime.now().strftime("%m - %B")
+            print(f"🚀 Triggering background Google Drive upload for generated PDF: {file_name}...")
+            
+            def bg_upload(f_bytes, f_name, m_name):
+                upload_pdf_to_gdrive(f_bytes, f_name, m_name)
+                
+            threading.Thread(target=bg_upload, args=(pdf_bytes, file_name, month_name)).start()
+        except Exception as drive_e:
+            print(f"❌ Error initiating Google Drive upload: {drive_e}")
+            logging.error(f"❌ Error initiating Google Drive upload: {drive_e}")
 
         send_pdf_email_multiple(pdf_bytes, file_name, recipients)
 
@@ -1068,6 +1197,24 @@ def upload_generated_pdf():
         cur.close()
         conn.close()
         
+        # Save to Google Drive under Justification Letters/<Month>
+        try:
+            from gdrive import upload_pdf_to_gdrive
+            from datetime import datetime
+            import threading
+            
+            month_name = datetime.now().strftime("%m - %B")
+            filename = f"voucher_{record_id}.pdf"
+            
+            def bg_upload(f_bytes, f_name, m_name):
+                upload_pdf_to_gdrive(f_bytes, f_name, m_name)
+                
+            print(f"🚀 Triggering background Google Drive upload for {filename}...")
+            threading.Thread(target=bg_upload, args=(pdf_bytes, filename, month_name)).start()
+        except Exception as drive_e:
+            print(f"❌ Error initiating Google Drive upload: {drive_e}")
+            logging.error(f"❌ Error initiating Google Drive upload: {drive_e}")
+            
         logging.info(f"✅ Generated PDF uploaded for record ID: {record_id}")
         return jsonify({'success': True, 'message': 'PDF uploaded successfully'})
         

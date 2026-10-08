@@ -254,19 +254,19 @@ async function savePDF(recordId, callback) {
         // Use the permanent stamp instead of the upload field
         const stampBase64 = await fetchStampImage();
         const additionalReceiptBase64 = await readFileAsBase64(receiptInput);
-        
+
         let telegramReceiptBase64 = null;
         if (transactionId) {
             console.log('Fetching Telegram receipt for transaction:', transactionId);
             telegramReceiptBase64 = await fetchTelegramReceipt(transactionId);
         }
-        
+
         const voucherImageBase64 = await fetchVoucherImage(recordId);
-        console.log('Files read:', { 
-            stampBase64: !!stampBase64, 
-            telegramReceiptBase64: !!telegramReceiptBase64, 
-            additionalReceiptBase64: !!additionalReceiptBase64, 
-            voucherImageBase64: !!voucherImageBase64 
+        console.log('Files read:', {
+            stampBase64: !!stampBase64,
+            telegramReceiptBase64: !!telegramReceiptBase64,
+            additionalReceiptBase64: !!additionalReceiptBase64,
+            voucherImageBase64: !!voucherImageBase64
         });
 
         const doc = new jsPDF('p', 'mm', 'a4');
@@ -325,7 +325,7 @@ async function savePDF(recordId, callback) {
                     const scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
                     const imgWidth = naturalWidth * scale;
                     const imgHeight = naturalHeight * scale;
-                    
+
                     const imgX = (pageWidth - imgWidth) / 2;
                     const imgY = marginTop + (availableHeight - imgHeight) / 2;
 
@@ -353,7 +353,7 @@ async function savePDF(recordId, callback) {
                     const scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
                     const imgWidth = naturalWidth * scale;
                     const imgHeight = naturalHeight * scale;
-                    
+
                     const imgX = (pageWidth - imgWidth) / 2;
                     const imgY = marginTop + (availableHeight - imgHeight) / 2;
 
@@ -537,8 +537,9 @@ async function savePDF(recordId, callback) {
             }
         }
 
-        const safeName = fullName.replace(/\s+/g, '_');
-        const fileName = `Justification_${safeName}_${Date.now()}.pdf`;
+        const cleanAmount = amount.replace(/₹/g, '').trim();
+        const safeReason = justification.replace(/\s+/g, '_');
+        const fileName = `${safeReason}-₹${cleanAmount}.pdf`;
         console.log('Saving PDF as:', fileName);
 
         // Generate PDF as base64
@@ -570,7 +571,7 @@ async function savePDF(recordId, callback) {
                     // Download the modified PDF
                     const downloadLink = document.createElement('a');
                     downloadLink.href = URL.createObjectURL(blob);
-                    downloadLink.download = `GST_Bill_${transactionId}_with_voucher.pdf`;
+                    downloadLink.download = fileName;
                     document.body.appendChild(downloadLink);
                     downloadLink.click();
                     downloadLink.remove();
@@ -595,7 +596,9 @@ async function savePDF(recordId, callback) {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                                 pdfBase64: modifiedPdfBase64,
-                                fileName: `GST_Bill_${transactionId}_with_voucher.pdf`,
+                                fileName: fileName,
+                                reason: justification,
+                                amount: amount,
                                 recipients
                             })
                         })
@@ -606,12 +609,12 @@ async function savePDF(recordId, callback) {
                                 } else {
                                     alert('⚠️ Failed to send email.');
                                 }
-                                callback({ pdfBase64: modifiedPdfBase64, fileName: `GST_Bill_${transactionId}_with_voucher.pdf` });
+                                callback({ pdfBase64: modifiedPdfBase64, fileName: fileName });
                             })
                             .catch(err => {
                                 console.error('Error sending PDF email:', err);
                                 alert('❌ Error sending email.');
-                                callback({ pdfBase64: modifiedPdfBase64, fileName: `GST_Bill_${transactionId}_with_voucher.pdf` });
+                                callback({ pdfBase64: modifiedPdfBase64, fileName: fileName });
                             });
                     };
                     reader.readAsDataURL(blob);
@@ -639,7 +642,7 @@ async function savePDF(recordId, callback) {
                     const recipients = [
                         // "sethytrinatha25@gmail.com",
                         // "jsjitesh26@gmail.com",
-                        "sheetal@bariflolabs.com"
+                        "sethytrinatha25@gmail.com"
                     ];
 
                     fetch('/send_pdf_email', {
@@ -648,6 +651,8 @@ async function savePDF(recordId, callback) {
                         body: JSON.stringify({
                             pdfBase64: pdfBase64,
                             fileName: fileName,
+                            reason: justification,
+                            amount: amount,
                             recipients
                         })
                     })
@@ -688,6 +693,8 @@ async function savePDF(recordId, callback) {
                     body: JSON.stringify({
                         pdfBase64: pdfBase64,
                         fileName: fileName,
+                        reason: justification,
+                        amount: amount,
                         recipients
                     })
                 })

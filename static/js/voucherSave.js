@@ -155,6 +155,11 @@
                 return resp.json();
             })
             .then(result => {
+                if (result.already_saved) {
+                    alert("Already saved this data");
+                    return; // Halt further execution
+                }
+
                 if (!result.record_id) {
                     throw new Error("No record ID returned from server.");
                 }
