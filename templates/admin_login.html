@@ -13,28 +13,30 @@
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
+            min-height: 100vh;
         }
         .login-container {
             background-color: white;
-            padding: 30px;
-            border-radius: 10px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-            width: 350px;
+            padding: 35px 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+            width: 360px;
             text-align: center;
+            box-sizing: border-box;
         }
         .logo {
-            width: 100px;
-            height: 100px;
-            margin: 0 auto 20px;
+            width: 95px;
+            height: 95px;
+            margin: 0 auto 15px;
             border-radius: 50%;
             border: 3px solid #007bff;
             padding: 5px;
+            display: block;
         }
         .login-container h2 {
-            text-align: center;
-            margin-bottom: 20px;
+            margin: 0 0 15px 0;
             color: #333;
+            font-size: 22px;
         }
         .form-group {
             margin-bottom: 15px;
@@ -42,16 +44,41 @@
         }
         .form-group label {
             display: block;
-            margin-bottom: 5px;
+            margin-bottom: 6px;
             font-weight: bold;
             color: #555;
+            font-size: 14px;
         }
         .form-group input {
             width: 100%;
-            padding: 10px;
+            padding: 11px;
             border: 1px solid #ddd;
-            border-radius: 5px;
+            border-radius: 6px;
             box-sizing: border-box;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .form-group input:focus {
+            border-color: #007bff;
+            box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.15);
+        }
+        .otp-input {
+            width: 100%;
+            padding: 12px;
+            font-size: 24px;
+            letter-spacing: 10px;
+            text-align: center;
+            border: 2px solid #ccd8e6;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-weight: bold;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .otp-input:focus {
+            border-color: #007bff;
+            box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.2);
         }
         .btn {
             width: 100%;
@@ -59,72 +86,708 @@
             background-color: #007bff;
             color: white;
             border: none;
-            border-radius: 5px;
+            border-radius: 6px;
             cursor: pointer;
-            font-size: 16px;
+            font-size: 15px;
+            font-weight: 600;
             margin-top: 10px;
+            transition: background-color 0.2s;
         }
-        .btn:hover {
+        .btn:hover:not(:disabled) {
             background-color: #0056b3;
         }
-        .signup-link {
+        .btn:disabled {
+            background-color: #9ac2ef;
+            cursor: not-allowed;
+        }
+        .btn-success {
+            background-color: #28a745;
+        }
+        .btn-success:hover:not(:disabled) {
+            background-color: #218838;
+        }
+        .signup-link, .back-link-box {
             text-align: center;
             margin-top: 20px;
+            font-size: 14px;
         }
-        .signup-link a {
+        .signup-link a, .back-link-box a {
+            color: #007bff;
+            text-decoration: none;
+            font-weight: 500;
+        }
+        .signup-link a:hover, .back-link-box a:hover {
+            text-decoration: underline;
+        }
+        .forgot-link {
+            display: block;
+            text-align: right;
+            margin-top: 8px;
+            font-size: 13px;
+        }
+        .forgot-link a {
             color: #007bff;
             text-decoration: none;
         }
-        .signup-link a:hover {
+        .forgot-link a:hover {
             text-decoration: underline;
         }
+        .sub-text {
+            color: #666;
+            font-size: 13px;
+            line-height: 1.4;
+            margin-bottom: 18px;
+        }
+        .email-badge {
+            display: inline-block;
+            background-color: #eef5ff;
+            color: #007bff;
+            font-weight: bold;
+            padding: 4px 10px;
+            border-radius: 20px;
+            margin-top: 6px;
+            font-size: 13px;
+        }
+        .resend-container {
+            margin-top: 18px;
+            font-size: 13px;
+            color: #666;
+        }
+        .resend-link {
+            color: #007bff;
+            background: none;
+            border: none;
+            padding: 0;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .resend-link:hover:not(:disabled) {
+            text-decoration: underline;
+        }
+        .resend-link:disabled {
+            color: #aaa;
+            cursor: not-allowed;
+            text-decoration: none;
+        }
         .error-message {
-            color: red;
-            text-align: center;
+            background-color: #ffeef0;
+            color: #d73a49;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
             margin-bottom: 15px;
+            border: 1px solid #fed3d7;
+            text-align: center;
         }
         .success-message {
-            color: green;
-            text-align: center;
+            background-color: #e6ffed;
+            color: #22863a;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
             margin-bottom: 15px;
-            font-weight: bold;
+            border: 1px solid #b4f1be;
+            text-align: center;
+        }
+        .lock-icon {
+            font-size: 40px;
+            margin-bottom: 10px;
         }
     </style>
 </head>
 <body>
     <div class="login-container">
         <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="logo">
-        <h2>Admin Login</h2>
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div class="{% if category == 'success' %}success-message{% else %}error-message{% endif %}">
-                        {{ message }}
-                    </div>
-                {% endfor %}
+        
+        <!-- Alerts Block -->
+        <div id="alertBox">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="{% if category == 'success' %}success-message{% else %}error-message{% endif %}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+            {% if error %}
+            <div class="error-message">{{ error }}</div>
             {% endif %}
-        {% endwith %}
-        {% if error %}
-        <div class="error-message">{{ error }}</div>
-        {% endif %}
-        {% if success %}
-        <div class="success-message">{{ success }}</div>
-        {% endif %}
-        <form action="/admin/login" method="POST">
-            <div class="form-group">
-                <label for="email">Email ID:</label>
-                <input type="email" id="email" name="email" required>
+            {% if success %}
+            <div class="success-message">{{ success }}</div>
+            {% endif %}
+        </div>
+
+        <!-- STEP 1: CREDENTIALS SECTION (Admin Login) -->
+        <div id="credentialsSection" style="display: {% if step == 'otp' %}none{% else %}block{% endif %};">
+            <h2>Admin Login</h2>
+            <form id="credentialsForm" action="/admin/login" method="POST">
+                <div class="form-group">
+                    <label for="email">Email ID or Username:</label>
+                    <input type="text" id="email" name="email" placeholder="Enter email or username" required autofocus autocomplete="username">
+                </div>
+                <div class="form-group">
+                    <label for="password">Password:</label>
+                    <input type="password" id="password" name="password" placeholder="Enter password" required autocomplete="current-password">
+                </div>
+                <div class="forgot-link">
+                    <a href="javascript:void(0)" id="forgotPwdLink">Forgot Password?</a>
+                </div>
+                <button type="submit" id="loginBtn" class="btn">Login as Admin</button>
+            </form>
+            <div class="signup-link">
+                Don't have an admin account? <a href="/admin/signup">Register</a>
             </div>
-            <div class="form-group">
-                <label for="password">Password:</label>
-                <input type="password" id="password" name="password" required>
+        </div>
+
+        <!-- STEP 2: TWO-FACTOR OTP SECTION (Login 2FA) -->
+        <div id="otpSection" style="display: {% if step == 'otp' %}block{% else %}none{% endif %};">
+            <h2>Two-Factor Verification</h2>
+            <div class="sub-text">
+                Enter the 6-digit OTP code sent to your email:<br>
+                <span id="maskedEmailBadge" class="email-badge">{{ masked_email or '' }}</span>
             </div>
-            <button type="submit" class="btn">Login as Admin</button>
-        </form>
-        <div class="signup-link">
-            Don't have an admin account? <a href="/admin/signup">Register</a>
+            
+            <form id="otpForm" action="/admin/verify-otp" method="POST">
+                <div class="form-group" style="text-align: center;">
+                    <input 
+                        type="text" 
+                        id="otpInput" 
+                        name="otp" 
+                        class="otp-input" 
+                        maxlength="6" 
+                        placeholder="••••••" 
+                        autocomplete="one-time-code" 
+                        required 
+                        pattern="[0-9]{6}" 
+                        inputmode="numeric"
+                    >
+                </div>
+                <button type="submit" id="verifyBtn" class="btn">Verify & Login</button>
+            </form>
+
+            <div class="resend-container">
+                Didn't receive the code? 
+                <button type="button" id="resendBtn" class="resend-link" disabled>Resend Code</button>
+                <div id="timerContainer" style="margin-top: 4px; font-size: 12px; color: #888;">
+                    Resend in <span id="countdown">30</span>s
+                </div>
+            </div>
+
+            <div class="back-link-box">
+                <a href="javascript:void(0)" id="backToCredentialsLink">← Change Account / Re-enter</a>
+            </div>
+        </div>
+
+        <!-- FORGOT PASSWORD STEP 1: Enter Email -->
+        <div id="fpEmailSection" style="display: none;">
+            <div class="lock-icon">🔒</div>
+            <h2>Forgot Password</h2>
+            <div class="sub-text">
+                Enter your admin email address. We'll send a verification code to reset your password.
+            </div>
+            <form id="fpEmailForm">
+                <div class="form-group">
+                    <label for="fpEmail">Email Address:</label>
+                    <input type="email" id="fpEmail" name="email" placeholder="Enter your admin email" required autofocus>
+                </div>
+                <button type="submit" id="fpSendBtn" class="btn">Send OTP</button>
+            </form>
+            <div class="back-link-box">
+                <a href="javascript:void(0)" id="fpBackToLogin">← Back to Login</a>
+            </div>
+        </div>
+
+        <!-- FORGOT PASSWORD STEP 2: Verify OTP -->
+        <div id="fpOtpSection" style="display: none;">
+            <div class="lock-icon">📧</div>
+            <h2>Verify OTP</h2>
+            <div class="sub-text">
+                Enter the 6-digit code sent to:<br>
+                <span id="fpMaskedEmail" class="email-badge"></span>
+            </div>
+            <form id="fpOtpForm">
+                <div class="form-group" style="text-align: center;">
+                    <input 
+                        type="text" 
+                        id="fpOtpInput" 
+                        name="otp" 
+                        class="otp-input" 
+                        maxlength="6" 
+                        placeholder="••••••" 
+                        autocomplete="one-time-code" 
+                        required 
+                        pattern="[0-9]{6}" 
+                        inputmode="numeric"
+                    >
+                </div>
+                <button type="submit" id="fpVerifyBtn" class="btn">Verify OTP</button>
+            </form>
+            <div class="resend-container">
+                Didn't receive the code? 
+                <button type="button" id="fpResendBtn" class="resend-link" disabled>Resend Code</button>
+                <div id="fpTimerContainer" style="margin-top: 4px; font-size: 12px; color: #888;">
+                    Resend in <span id="fpCountdown">30</span>s
+                </div>
+            </div>
+            <div class="back-link-box">
+                <a href="javascript:void(0)" id="fpBackToEmail">← Change Email</a>
+            </div>
+        </div>
+
+        <!-- FORGOT PASSWORD STEP 3: Set New Password -->
+        <div id="fpResetSection" style="display: none;">
+            <div class="lock-icon">🔑</div>
+            <h2>Set New Password</h2>
+            <div class="sub-text">
+                Enter your new password below.
+            </div>
+            <form id="fpResetForm">
+                <div class="form-group">
+                    <label for="fpNewPassword">New Password:</label>
+                    <input type="password" id="fpNewPassword" name="password" placeholder="Enter new password (min 6 chars)" required minlength="6">
+                </div>
+                <div class="form-group">
+                    <label for="fpConfirmPassword">Confirm Password:</label>
+                    <input type="password" id="fpConfirmPassword" name="confirm_password" placeholder="Confirm new password" required minlength="6">
+                </div>
+                <button type="submit" id="fpResetBtn" class="btn btn-success">Update Password</button>
+            </form>
+            <div class="back-link-box">
+                <a href="javascript:void(0)" id="fpBackToLogin2">← Back to Login</a>
+            </div>
         </div>
     </div>
+
+    <script>
+        // ===== DOM Elements =====
+        const credentialsSection = document.getElementById('credentialsSection');
+        const otpSection = document.getElementById('otpSection');
+        const fpEmailSection = document.getElementById('fpEmailSection');
+        const fpOtpSection = document.getElementById('fpOtpSection');
+        const fpResetSection = document.getElementById('fpResetSection');
+
+        const credentialsForm = document.getElementById('credentialsForm');
+        const otpForm = document.getElementById('otpForm');
+        const loginBtn = document.getElementById('loginBtn');
+        const verifyBtn = document.getElementById('verifyBtn');
+        const resendBtn = document.getElementById('resendBtn');
+        const countdownEl = document.getElementById('countdown');
+        const timerContainer = document.getElementById('timerContainer');
+        const alertBox = document.getElementById('alertBox');
+        const maskedEmailBadge = document.getElementById('maskedEmailBadge');
+        const otpInput = document.getElementById('otpInput');
+        const backToCredentialsLink = document.getElementById('backToCredentialsLink');
+
+        let resendTimer = null;
+        let fpResendTimer = null;
+
+        // ===== Utility Functions =====
+        function hideAllSections() {
+            credentialsSection.style.display = 'none';
+            otpSection.style.display = 'none';
+            fpEmailSection.style.display = 'none';
+            fpOtpSection.style.display = 'none';
+            fpResetSection.style.display = 'none';
+        }
+
+        function showSection(section) {
+            hideAllSections();
+            section.style.display = 'block';
+        }
+
+        function showAlert(msg, isSuccess = false) {
+            alertBox.innerHTML = `<div class="${isSuccess ? 'success-message' : 'error-message'}">${msg}</div>`;
+        }
+
+        function clearAlert() {
+            alertBox.innerHTML = '';
+        }
+
+        function startCooldown(seconds, btn, timerEl, countdownSpan) {
+            if (btn._timer) clearInterval(btn._timer);
+            let timeLeft = seconds;
+            btn.disabled = true;
+            timerEl.style.display = 'block';
+            countdownSpan.textContent = timeLeft;
+
+            btn._timer = setInterval(() => {
+                timeLeft--;
+                countdownSpan.textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(btn._timer);
+                    btn.disabled = false;
+                    timerEl.style.display = 'none';
+                }
+            }, 1000);
+        }
+
+        // Restrict OTP inputs to numbers only
+        document.querySelectorAll('.otp-input').forEach(el => {
+            el.addEventListener('input', function() {
+                this.value = this.value.replace(/[^0-9]/g, '');
+            });
+        });
+
+        // ===== LOGIN FLOW =====
+
+        // Handle Credentials Submission (Step 1 -> Step 2)
+        credentialsForm.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            clearAlert();
+            
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+            
+            if (!email || !password) {
+                showAlert('Please fill in both fields.');
+                return;
+            }
+
+            loginBtn.disabled = true;
+            loginBtn.textContent = 'Verifying & Sending OTP...';
+
+            try {
+                const response = await fetch('/admin/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ email: email, password: password })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    maskedEmailBadge.textContent = data.masked_email || 'your email';
+                    showSection(otpSection);
+                    otpInput.value = '';
+                    otpInput.focus();
+                    startCooldown(30, resendBtn, timerContainer, countdownEl);
+                    showAlert('Verification code sent to your email!', true);
+                } else {
+                    showAlert(data.error || 'Invalid credentials.');
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert('Network error. Please try again.');
+            } finally {
+                loginBtn.disabled = false;
+                loginBtn.textContent = 'Login as Admin';
+            }
+        });
+
+        // Handle OTP Verification (Step 2 -> Dashboard)
+        otpForm.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            clearAlert();
+
+            const otp = otpInput.value.trim();
+            if (otp.length !== 6) {
+                showAlert('Please enter the complete 6-digit OTP.');
+                return;
+            }
+
+            verifyBtn.disabled = true;
+            verifyBtn.textContent = 'Verifying...';
+
+            try {
+                const response = await fetch('/admin/verify-otp', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ otp: otp })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    showAlert('Verification successful! Redirecting...', true);
+                    window.location.href = data.redirect || '/admin/dashboard';
+                } else {
+                    showAlert(data.error || 'Invalid OTP code.');
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert('Network error. Please try again.');
+            } finally {
+                verifyBtn.disabled = false;
+                verifyBtn.textContent = 'Verify & Login';
+            }
+        });
+
+        // Handle Resend OTP (Login 2FA)
+        resendBtn.addEventListener('click', async function() {
+            clearAlert();
+            resendBtn.disabled = true;
+            resendBtn.textContent = 'Sending...';
+
+            try {
+                const response = await fetch('/admin/resend-otp', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    showAlert(data.message || 'A new verification code has been sent.', true);
+                    startCooldown(30, resendBtn, timerContainer, countdownEl);
+                } else {
+                    showAlert(data.error || 'Failed to resend code.');
+                    resendBtn.disabled = false;
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert('Network error while resending code.');
+                resendBtn.disabled = false;
+            } finally {
+                resendBtn.textContent = 'Resend Code';
+            }
+        });
+
+        // Back to Credentials button (from login OTP)
+        backToCredentialsLink.addEventListener('click', function() {
+            clearAlert();
+            showSection(credentialsSection);
+            document.getElementById('password').value = '';
+            document.getElementById('email').focus();
+        });
+
+        // ===== FORGOT PASSWORD FLOW =====
+
+        // "Forgot Password?" link -> show email input
+        document.getElementById('forgotPwdLink').addEventListener('click', function() {
+            clearAlert();
+            showSection(fpEmailSection);
+            document.getElementById('fpEmail').value = '';
+            document.getElementById('fpEmail').focus();
+        });
+
+        // Back to login from forgot password
+        document.getElementById('fpBackToLogin').addEventListener('click', function() {
+            clearAlert();
+            showSection(credentialsSection);
+        });
+        document.getElementById('fpBackToLogin2').addEventListener('click', function() {
+            clearAlert();
+            showSection(credentialsSection);
+        });
+
+        // Forgot Step 1: Submit email -> send OTP
+        document.getElementById('fpEmailForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            clearAlert();
+
+            const email = document.getElementById('fpEmail').value.trim();
+            if (!email) {
+                showAlert('Please enter your email address.');
+                return;
+            }
+
+            const btn = document.getElementById('fpSendBtn');
+            btn.disabled = true;
+            btn.textContent = 'Sending OTP...';
+
+            try {
+                const response = await fetch('/admin/forgot-password', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ email: email })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    document.getElementById('fpMaskedEmail').textContent = data.masked_email || email;
+                    showSection(fpOtpSection);
+                    document.getElementById('fpOtpInput').value = '';
+                    document.getElementById('fpOtpInput').focus();
+                    const fpResendBtn = document.getElementById('fpResendBtn');
+                    const fpTimerContainer = document.getElementById('fpTimerContainer');
+                    const fpCountdown = document.getElementById('fpCountdown');
+                    startCooldown(30, fpResendBtn, fpTimerContainer, fpCountdown);
+                    showAlert('OTP sent to your email!', true);
+                } else {
+                    showAlert(data.error || 'Failed to send OTP.');
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert('Network error. Please try again.');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Send OTP';
+            }
+        });
+
+        // Forgot Step 2: Verify OTP
+        document.getElementById('fpOtpForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            clearAlert();
+
+            const otp = document.getElementById('fpOtpInput').value.trim();
+            if (otp.length !== 6) {
+                showAlert('Please enter the complete 6-digit OTP.');
+                return;
+            }
+
+            const btn = document.getElementById('fpVerifyBtn');
+            btn.disabled = true;
+            btn.textContent = 'Verifying...';
+
+            try {
+                const response = await fetch('/admin/forgot-verify-otp', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ otp: otp })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    showSection(fpResetSection);
+                    document.getElementById('fpNewPassword').value = '';
+                    document.getElementById('fpConfirmPassword').value = '';
+                    document.getElementById('fpNewPassword').focus();
+                    showAlert('OTP verified! Set your new password.', true);
+                } else {
+                    showAlert(data.error || 'Invalid or expired OTP.');
+                    if (data.expired) {
+                        setTimeout(() => {
+                            showSection(fpEmailSection);
+                        }, 2000);
+                    }
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert('Network error. Please try again.');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Verify OTP';
+            }
+        });
+
+        // Forgot Password: Resend OTP
+        document.getElementById('fpResendBtn').addEventListener('click', async function() {
+            clearAlert();
+            const fpResendBtn = document.getElementById('fpResendBtn');
+            fpResendBtn.disabled = true;
+            fpResendBtn.textContent = 'Sending...';
+
+            try {
+                const response = await fetch('/admin/forgot-resend-otp', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    showAlert(data.message || 'A new OTP has been sent.', true);
+                    const fpTimerContainer = document.getElementById('fpTimerContainer');
+                    const fpCountdown = document.getElementById('fpCountdown');
+                    startCooldown(30, fpResendBtn, fpTimerContainer, fpCountdown);
+                } else {
+                    showAlert(data.error || 'Failed to resend code.');
+                    fpResendBtn.disabled = false;
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert('Network error.');
+                fpResendBtn.disabled = false;
+            } finally {
+                fpResendBtn.textContent = 'Resend Code';
+            }
+        });
+
+        // Back to email step from OTP step
+        document.getElementById('fpBackToEmail').addEventListener('click', function() {
+            clearAlert();
+            showSection(fpEmailSection);
+            document.getElementById('fpEmail').focus();
+        });
+
+        // Forgot Step 3: Reset Password
+        document.getElementById('fpResetForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            clearAlert();
+
+            const newPw = document.getElementById('fpNewPassword').value;
+            const confirmPw = document.getElementById('fpConfirmPassword').value;
+
+            if (!newPw || newPw.length < 6) {
+                showAlert('Password must be at least 6 characters.');
+                return;
+            }
+            if (newPw !== confirmPw) {
+                showAlert('Passwords do not match.');
+                return;
+            }
+
+            const btn = document.getElementById('fpResetBtn');
+            btn.disabled = true;
+            btn.textContent = 'Updating...';
+
+            try {
+                const response = await fetch('/admin/reset-password', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ password: newPw, confirm_password: confirmPw })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    showAlert(data.message || 'Password updated! Redirecting to login...', true);
+                    setTimeout(() => {
+                        clearAlert();
+                        showSection(credentialsSection);
+                        document.getElementById('email').value = '';
+                        document.getElementById('password').value = '';
+                        document.getElementById('email').focus();
+                    }, 2000);
+                } else {
+                    showAlert(data.error || 'Failed to update password.');
+                    if (data.expired) {
+                        setTimeout(() => {
+                            showSection(fpEmailSection);
+                        }, 2000);
+                    }
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert('Network error. Please try again.');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Update Password';
+            }
+        });
+
+        // Initial setup if rendered with OTP step
+        {% if step == 'otp' %}
+        startCooldown(30, resendBtn, timerContainer, countdownEl);
+        if (otpInput) otpInput.focus();
+        {% endif %}
+    </script>
     <script src="{{ url_for('static', filename='js/connectivityMonitor.js') }}"></script>
 </body>
 </html>

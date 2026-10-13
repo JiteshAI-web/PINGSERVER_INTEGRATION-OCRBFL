@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TagUser Management - Admin Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background-color: #f5f5f5;
+            display: flex;
+            min-height: 100vh;
+        }
+        
+        /* Sidebar Styles */
+        .sidebar {
+            width: 250px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px 0;
+            height: 100vh;
+            position: fixed;
+            box-shadow: 2px 0 5px rgba(0, 0, 0, 0.1);
+        }
+        
+        .sidebar-header {
+            padding: 0 20px 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 20px;
+        }
+        
+        .sidebar-header h2 {
+            font-size: 1.5em;
+            text-align: center;
+        }
+        
+        .sidebar-menu {
+            list-style: none;
+        }
+        
+        .sidebar-menu li {
+            padding: 15px 20px;
+            transition: background-color 0.3s;
+        }
+        
+        .sidebar-menu li:hover {
+            background-color: rgba(255, 255, 255, 0.1);
+            cursor: pointer;
+        }
+        
+        .sidebar-menu li a {
+            color: white;
+            text-decoration: none;
+            display: block;
+            padding: 8px 12px;
+            border-radius: 5px;
+        }
+        
+        /* Main Content Styles */
+        .main-content {
+            flex: 1;
+            margin-left: 250px;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        h1 {
+            font-size: 2em;
+            margin: 0;
+        }
+        
+        .logout-btn {
+            background-color: #dc3545;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 5px;
+            text-decoration: none;
+            font-weight: bold;
+            transition: background-color 0.3s;
+        }
+        
+        .logout-btn:hover {
+            background-color: #c82333;
+            color: white;
+        }
+        
+        /* TagUser Management Styles */
+        .tag-user-management {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .section-title {
+            margin: 0 0 20px 0;
+            color: #333;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+        
+        .add-tag-user-form {
+            background-color: #f8f9fa;
+            padding: 20px;
+            border-radius: 5px;
+            margin-bottom: 30px;
+        }
+        
+        .form-row {
+            display: flex;
+            gap: 20px;
+        }
+        
+        .form-group {
+            margin-bottom: 15px;
+            flex: 1;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: bold;
+            color: #555;
+        }
+        
+        .form-group input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box;
+            font-size: 14px;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background-color 0.3s;
+        }
+        
+        .btn-primary {
+            background-color: #007bff;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background-color: #0056b3;
+        }
+        
+        .btn-success {
+            background-color: #28a745;
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background-color: #218838;
+        }
+        
+        .btn-danger {
+            background-color: #dc3545;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background-color: #c82333;
+        }
+        
+        .tag-users-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        
+        .tag-users-table th, .tag-users-table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .tag-users-table th {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #333;
+        }
+        
+        .tag-users-table tr:hover {
+            background-color: #f8f9fa;
+        }
+        
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+        }
+        
+        .no-tag-users {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+            font-size: 1.2em;
+        }
+        
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 20px;
+            border-radius: 5px;
+            color: white;
+            font-weight: bold;
+            z-index: 1000;
+            transform: translateX(200%);
+            transition: transform 0.3s ease-in-out;
+        }
+        
+        .notification.show {
+            transform: translateX(0);
+        }
+        
+        .notification.success {
+            background-color: #28a745;
+        }
+        
+        .notification.error {
+            background-color: #dc3545;
+        }
+        
+        .badge-telegram {
+            background-color: #229ED9;
+            color: white;
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 12px;
+            margin-left: 8px;
+            vertical-align: middle;
+            font-weight: normal;
+        }
+        
+        @media (max-width: 768px) {
+            .sidebar {
+                width: 200px;
+            }
+            
+            .main-content {
+                margin-left: 200px;
+            }
+            
+            .container {
+                padding: 10px;
+            }
+            
+            h1 {
+                font-size: 1.5em;
+            }
+            
+            .form-row {
+                flex-direction: column;
+                gap: 0;
+            }
+            
+            .tag-users-table th, .tag-users-table td {
+                padding: 8px 5px;
+                font-size: 0.9em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Sidebar -->
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <h2><img src="/static/logo.png" alt="Company Logo" style="max-width: 100%; height: auto;"></h2>
+        </div>
+        <ul class="sidebar-menu">
+            <li><a href="/admin/dashboard">Dashboard</a></li>
+            <li><a href="/admin/users">User Management</a></li>
+            <li><a href="/admin/emails">Email List</a></li>
+            <li><a href="/admin/tag-users">TagUser</a></li>
+        </ul>
+    </div>
+    
+    <!-- Main Content -->
+    <div class="main-content">
+        <div class="container">
+            <header>
+                <h1>TagUser Management</h1>
+                <a href="/admin/logout" class="logout-btn">Logout</a>
+            </header>
+            
+            <div class="tag-user-management">
+                <h2 class="section-title" id="formHeading">Add New Tag User</h2>
+                <div class="add-tag-user-form">
+                    <form id="tagUserForm">
+                        <input type="hidden" id="tagUserId" value="">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="username">Telegram User Name:</label>
+                                <input type="text" id="username" name="username" placeholder="@wise" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="email">Email ID (For Notifications):</label>
+                                <input type="email" id="email" name="email" placeholder="e.g. user@bariflolabs.com" required>
+                            </div>
+                        </div>
+                        <button type="submit" id="submitBtn" class="btn btn-primary">Add Tag User</button>
+                        <button type="button" id="cancelEdit" class="btn btn-danger" style="display: none;">Cancel</button>
+                    </form>
+                </div>
+                
+                <h2 class="section-title">
+                    Telegram Tag Users List 
+                    <span class="badge-telegram">Synchronized with Telegram Bot</span>
+                </h2>
+                <div class="tag-users-table-container">
+                    <table class="tag-users-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>User Name</th>
+                                <th>Email ID</th>
+                                <th>Created At</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tagUsersTableBody">
+                            {% if tag_users %}
+                                {% for user in tag_users %}
+                                <tr id="tag-user-row-{{ user.id }}">
+                                    <td>{{ user.id }}</td>
+                                    <td><strong>{{ user.username }}</strong></td>
+                                    <td>{{ user.email }}</td>
+                                    <td>{{ user.created_at.strftime('%Y-%m-%d %H:%M') if user.created_at else 'N/A' }}</td>
+                                    <td class="action-buttons">
+                                        <button class="btn btn-success" data-id="{{ user.id }}" data-username="{{ user.username }}" data-email="{{ user.email }}" onclick="editTagUser(this)">Edit</button>
+                                        <button class="btn btn-danger" data-id="{{ user.id }}" onclick="deleteTagUser(this)">Delete</button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            {% else %}
+                                <tr>
+                                    <td colspan="5" class="no-tag-users">
+                                        No tag users found. Add your first tag user above.
+                                    </td>
+                                </tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div id="notification" class="notification"></div>
+    
+    <script>
+        // Highlight active nav item
+        document.addEventListener('DOMContentLoaded', function() {
+            const currentPage = window.location.pathname;
+            const navLinks = document.querySelectorAll('.sidebar-menu a');
+            
+            navLinks.forEach(link => {
+                link.style.backgroundColor = '';
+                link.style.color = 'white';
+                link.style.fontWeight = 'normal';
+                
+                if (currentPage === link.getAttribute('href') || (currentPage === '/admin/tag-users' && link.getAttribute('href') === '/admin/tag-users')) {
+                    link.style.backgroundColor = '#007bff';
+                    link.style.color = 'white';
+                    link.style.fontWeight = 'bold';
+                }
+            });
+        });
+        
+        function showNotification(message, isSuccess) {
+            const notification = document.getElementById('notification');
+            notification.textContent = message;
+            notification.className = 'notification ' + (isSuccess ? 'success' : 'error');
+            notification.classList.add('show');
+            
+            setTimeout(() => {
+                notification.classList.remove('show');
+            }, 3000);
+        }
+        
+        // Handle form submission (Add or Edit)
+        document.getElementById('tagUserForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const tagUserId = document.getElementById('tagUserId').value;
+            const username = document.getElementById('username').value.trim();
+            const email = document.getElementById('email').value.trim();
+            const submitBtn = document.getElementById('submitBtn');
+            
+            if (!username || !email) {
+                showNotification('Please fill in both User Name and Email ID', false);
+                return;
+            }
+            
+            submitBtn.disabled = true;
+            
+            try {
+                let response;
+                if (tagUserId) {
+                    // Update
+                    response = await fetch(`/admin/tag-users/update/${tagUserId}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username: username, email: email })
+                    });
+                } else {
+                    // Add
+                    response = await fetch('/admin/tag-users/add', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username: username, email: email })
+                    });
+                }
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showNotification(tagUserId ? 'Tag user updated successfully!' : 'Tag user added and synced with Telegram!', true);
+                    setTimeout(() => {
+                        location.reload();
+                    }, 800);
+                } else {
+                    showNotification('Failed: ' + (result.message || 'Error occurred'), false);
+                }
+            } catch (error) {
+                showNotification('Error: ' + error.message, false);
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+        
+        // Edit tag user function
+        function editTagUser(button) {
+            const id = button.getAttribute('data-id');
+            const username = button.getAttribute('data-username');
+            const email = button.getAttribute('data-email');
+            
+            document.getElementById('tagUserId').value = id;
+            document.getElementById('username').value = username;
+            document.getElementById('email').value = email;
+            document.getElementById('formHeading').textContent = 'Edit Tag User';
+            document.getElementById('submitBtn').textContent = 'Update Tag User';
+            document.getElementById('cancelEdit').style.display = 'inline-block';
+            
+            document.querySelector('.add-tag-user-form').scrollIntoView({ behavior: 'smooth' });
+        }
+        
+        // Cancel edit
+        document.getElementById('cancelEdit').addEventListener('click', function() {
+            document.getElementById('tagUserId').value = '';
+            document.getElementById('tagUserForm').reset();
+            document.getElementById('formHeading').textContent = 'Add New Tag User';
+            document.getElementById('submitBtn').textContent = 'Add Tag User';
+            this.style.display = 'none';
+        });
+        
+        // Delete tag user function
+        async function deleteTagUser(button) {
+            const id = button.getAttribute('data-id');
+            
+            if (!confirm('Are you sure you want to delete this Tag User? They will no longer appear on Telegram Bot.')) {
+                return;
+            }
+            
+            try {
+                const response = await fetch(`/admin/tag-users/delete/${id}`, {
+                    method: 'DELETE'
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showNotification('Tag user deleted! Removed from Telegram Bot.', true);
+                    const row = document.getElementById(`tag-user-row-${id}`);
+                    if (row) {
+                        row.remove();
+                    }
+                } else {
+                    showNotification('Failed to delete tag user: ' + result.message, false);
+                }
+            } catch (error) {
+                showNotification('Error deleting tag user: ' + error.message, false);
+            }
+        }
+    </script>
+    <script src="{{ url_for('static', filename='js/connectivityMonitor.js') }}"></script>
+</body>
+</html>
