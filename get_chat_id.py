@@ -1,7 +1,7 @@
 from telegram import Update
 from telegram.ext import Application, MessageHandler, ContextTypes, filters
 
-BOT_TOKEN = "8605724736:AAEmvHc4_ZVTy7ZnHKxrTpGgiZEUX7EMLow"
+BOT_TOKEN = "7721307120:AAEeouDOnAngXavaB55p3iRYa9ufFAOJDX8"
 
 
 async def get_chat_id(update: Update, context: ContextTypes.DEFAULT_TYPE):

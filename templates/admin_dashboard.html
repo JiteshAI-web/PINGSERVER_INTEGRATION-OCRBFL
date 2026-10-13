@@ -191,6 +191,7 @@
             <li><a href="/admin/dashboard">Dashboard</a></li>
             <li><a href="/admin/users">User Management</a></li>
             <li><a href="/admin/emails">Email List</a></li>
+            <li><a href="/admin/tag-users">TagUser</a></li>
         </ul>
     </div>
     
@@ -235,7 +236,8 @@
                 // Highlight active item
                 if ((currentPage === '/admin/dashboard' && link.getAttribute('href') === '/admin/dashboard') || 
                     (currentPage === '/admin/users' && link.getAttribute('href') === '/admin/users') ||
-                    (currentPage === '/admin/emails' && link.getAttribute('href') === '/admin/emails')) {
+                    (currentPage === '/admin/emails' && link.getAttribute('href') === '/admin/emails') ||
+                    (currentPage === '/admin/tag-users' && link.getAttribute('href') === '/admin/tag-users')) {
                     link.style.backgroundColor = '#007bff';
                     link.style.color = 'white';
                     link.style.fontWeight = 'bold';

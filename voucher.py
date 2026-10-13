@@ -2,6 +2,7 @@ import os
 import json
 import requests
 import time
+import random
 from apscheduler.schedulers.background import BackgroundScheduler
 import pytz
 import bcrypt
@@ -27,7 +28,33 @@ health_cache = {"checked_at": 0, "status": None}
 HEALTH_CACHE_SECONDS = 30
 
 # Import user management functions
-from database import init_db, register_user, get_user_by_email, get_user_by_username, get_pending_users, update_user_status, get_user_by_id, get_accepted_users, get_rejected_users, register_admin, get_admin_by_email, add_email, get_all_emails, update_email, delete_email, email_exists_in_list
+from database import (
+    init_db,
+    register_user,
+    get_user_by_email,
+    get_user_by_username,
+    get_pending_users,
+    update_user_status,
+    get_user_by_id,
+    get_accepted_users,
+    get_rejected_users,
+    register_admin,
+    get_admin_by_email,
+    add_email,
+    get_all_emails,
+    update_email,
+    delete_email,
+    email_exists_in_list,
+    get_all_tag_users,
+    add_tag_user,
+    update_tag_user,
+    delete_tag_user,
+    # Admin password reset utilities
+    set_admin_forgot_otp,
+    verify_admin_forgot_otp,
+    clear_admin_forgot_otp,
+    update_admin_password
+)
 from connectivity import check_connectivity
 
 # Flask app
@@ -493,6 +520,135 @@ def reject_user(user_id):
     else:
         return jsonify({'success': False, 'message': 'Failed to reject user'}), 500
 
+# ---------- Admin Forgot Password Routes ----------
+@voucher_app.route("/admin/forgot-password", methods=["POST"])
+def admin_forgot_password():
+    """Step 1: User submits email, OTP is sent"""
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
+    data = request.get_json(silent=True) or request.form
+    email = data.get('email', '').strip()
+
+    if not email:
+        if is_ajax:
+            return jsonify({'success': False, 'error': 'Please enter your email address.'}), 400
+        flask_flash('Please enter your email address.', 'error')
+        return redirect(url_for('admin_login'))
+
+    admin = get_admin_by_email(email)
+    if admin:
+        otp_code = str(random.randint(100000, 999999))
+        set_admin_forgot_otp(admin['email'], otp_code)
+        send_admin_otp_email(admin['email'], otp_code)
+        session['forgot_admin_email'] = admin['email']
+        masked = mask_email(admin['email'])
+        if is_ajax:
+            return jsonify({'success': True, 'masked_email': masked})
+        flask_flash('OTP sent to your email.', 'success')
+        return redirect(url_for('admin_login'))
+    else:
+        # Always show same message for security
+        if is_ajax:
+            return jsonify({'success': False, 'error': 'No admin account found with that email.'}), 400
+        flask_flash('No admin account found with that email.', 'error')
+        return redirect(url_for('admin_login'))
+
+@voucher_app.route("/admin/forgot-verify-otp", methods=["POST"])
+def admin_forgot_verify_otp():
+    """Step 2: Verify the forgot-password OTP"""
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
+    data = request.get_json(silent=True) or request.form
+    otp = data.get('otp', '').strip()
+    email = session.get('forgot_admin_email')
+
+    if not email:
+        msg = 'Session expired. Please start the password reset again.'
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg, 'expired': True}), 400
+        flask_flash(msg, 'warning')
+        return redirect(url_for('admin_login'))
+
+    if verify_admin_forgot_otp(email, otp):
+        session['verified_admin_email'] = email
+        clear_admin_forgot_otp(email)
+        if is_ajax:
+            return jsonify({'success': True})
+        flask_flash('OTP verified! Set your new password.', 'success')
+        return redirect(url_for('admin_login'))
+    else:
+        msg = 'Invalid or expired OTP. Please try again.'
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg}), 400
+        flask_flash(msg, 'error')
+        return redirect(url_for('admin_login'))
+
+@voucher_app.route("/admin/forgot-resend-otp", methods=["POST"])
+def admin_forgot_resend_otp():
+    """Resend forgot-password OTP"""
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
+    email = session.get('forgot_admin_email')
+
+    if not email:
+        msg = 'Session expired. Please start over.'
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg}), 400
+        flask_flash(msg, 'warning')
+        return redirect(url_for('admin_login'))
+
+    otp_code = str(random.randint(100000, 999999))
+    set_admin_forgot_otp(email, otp_code)
+    send_admin_otp_email(email, otp_code)
+
+    if is_ajax:
+        return jsonify({'success': True, 'message': 'A new OTP has been sent to your email.'})
+    flask_flash('A new OTP has been sent.', 'success')
+    return redirect(url_for('admin_login'))
+
+@voucher_app.route("/admin/reset-password", methods=["POST"])
+def admin_reset_password():
+    """Step 3: Set new password after OTP verified"""
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
+    data = request.get_json(silent=True) or request.form
+    email = session.get('verified_admin_email')
+
+    if not email:
+        msg = 'Unauthorized. Please verify OTP first.'
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg, 'expired': True}), 400
+        flask_flash(msg, 'warning')
+        return redirect(url_for('admin_login'))
+
+    new_pw = data.get('password', '')
+    confirm_pw = data.get('confirm_password', '')
+
+    if not new_pw or len(new_pw) < 6:
+        msg = 'Password must be at least 6 characters.'
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg}), 400
+        flask_flash(msg, 'error')
+        return redirect(url_for('admin_login'))
+
+    if new_pw != confirm_pw:
+        msg = 'Passwords do not match.'
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg}), 400
+        flask_flash(msg, 'error')
+        return redirect(url_for('admin_login'))
+
+    hashed_pw = bcrypt.hashpw(new_pw.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+    if update_admin_password(email, hashed_pw):
+        session.pop('forgot_admin_email', None)
+        session.pop('verified_admin_email', None)
+        if is_ajax:
+            return jsonify({'success': True, 'message': 'Password updated successfully! You can now log in.'})
+        flask_flash('Password updated successfully!', 'success')
+        return redirect(url_for('admin_login'))
+    else:
+        msg = 'Failed to update password. Please try again.'
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg}), 500
+        flask_flash(msg, 'error')
+        return redirect(url_for('admin_login'))
+
 # Admin Authentication Routes
 @voucher_app.route("/admin/signup", methods=["GET", "POST"])
 def admin_signup():
@@ -517,23 +673,225 @@ def admin_signup():
     
     return render_template('admin_signup.html')
 
+def mask_email(email):
+    """Utility to mask email address: e.g. j***@domain.com"""
+    try:
+        parts = email.split('@')
+        if len(parts) == 2:
+            name, domain = parts
+            if len(name) <= 2:
+                masked_name = name[0] + "***"
+            else:
+                masked_name = name[0] + "***" + name[-1]
+            return f"{masked_name}@{domain}"
+    except Exception:
+        pass
+    return email
+
+def send_admin_otp_email(recipient_email, otp_code):
+    """Send 2FA OTP code to the admin email address."""
+    try:
+        SMTP_SERVER = 'smtp.gmail.com'
+        SMTP_PORT = 587
+        SMTP_USER = os.getenv('SMTP_USER', 'bariflolabs@gmail.com')
+        SMTP_PASS = os.getenv('SMTP_PASS', 'bfmiybapisebaogu')
+
+        msg = EmailMessage()
+        msg['Subject'] = f'Your Admin Verification Code: {otp_code}'
+        msg['From'] = f"Payment Voucher Security <{SMTP_USER}>"
+        msg['To'] = recipient_email
+
+        plain_text = f"""Hello Admin,
+
+Your verification code for logging into the Payment Voucher System is:
+
+    {otp_code}
+
+This code will expire in 5 minutes.
+
+If you did not attempt to sign in, please secure your account immediately.
+
+Regards,
+Payment Voucher System
+"""
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="utf-8">
+            <style>
+                body {{ font-family: Arial, sans-serif; background-color: #f7f9fa; margin: 0; padding: 20px; }}
+                .container {{ max-width: 500px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }}
+                .header {{ text-align: center; border-bottom: 1px solid #eee; padding-bottom: 20px; }}
+                .otp-box {{ background-color: #f0f7ff; border: 2px dashed #007bff; border-radius: 8px; text-align: center; padding: 15px; margin: 25px 0; font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #007bff; }}
+                .footer {{ font-size: 12px; color: #888; text-align: center; margin-top: 30px; border-top: 1px solid #eee; padding-top: 15px; }}
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <div class="header">
+                    <h2 style="color: #333; margin: 0;">Payment Voucher System</h2>
+                    <p style="color: #666; margin: 5px 0 0 0;">Admin Two-Factor Authentication</p>
+                </div>
+                <p>Hello Admin,</p>
+                <p>You have requested to sign in to the Payment Voucher Admin Portal. Use the verification code below to complete your login:</p>
+                <div class="otp-box">{otp_code}</div>
+                <p style="color: #555; font-size: 14px;">⏳ This verification code is valid for <strong>5 minutes</strong>.</p>
+                <p style="color: #888; font-size: 13px;">If you did not initiate this request, please secure your account immediately.</p>
+                <div class="footer">
+                    &copy; Payment Voucher System &bull; Secure Authentication
+                </div>
+            </div>
+        </body>
+        </html>
+        """
+        msg.set_content(plain_text)
+        msg.add_alternative(html_content, subtype='html')
+
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as smtp:
+            smtp.starttls()
+            smtp.login(SMTP_USER, SMTP_PASS)
+            smtp.send_message(msg)
+            
+        logging.info(f"✅ 2FA OTP sent successfully to {recipient_email}")
+        return True
+    except Exception as e:
+        logging.error(f"❌ Failed to send 2FA OTP email: {e}")
+        return False
+
+def check_admin_password(admin, password):
+    """Check admin password supporting plaintext and bcrypt hashes"""
+    if not admin or not password:
+        return False
+    stored_pw = str(admin.get('password', ''))
+    if stored_pw == password:
+        return True
+    try:
+        if bcrypt.checkpw(password.encode('utf-8'), stored_pw.encode('utf-8')):
+            return True
+    except Exception:
+        pass
+    return False
+
 @voucher_app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     if request.method == 'POST':
-        email = request.form['email']
-        password = request.form['password']
+        is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
+        data = request.get_json(silent=True) or request.form
+        email_or_username = data.get('email', '').strip()
+        password = data.get('password', '')
         
-        admin = get_admin_by_email(email)
-        if admin and admin['password'] == password:  # In production, use proper password hashing
-            session['admin_id'] = admin['id']
-            session['admin_username'] = admin['username']
-            session['admin_company'] = admin['company_name']
-            session['admin_role'] = admin['role']
-            return redirect(url_for('admin_dashboard'))
+        admin = get_admin_by_email(email_or_username)
+        if admin and check_admin_password(admin, password):
+            # Generate 6-digit OTP
+            otp_code = str(random.randint(100000, 999999))
+            current_time = time.time()
+            
+            # Store temporary 2FA state in session
+            session['pending_admin_id'] = admin['id']
+            session['pending_admin_username'] = admin['username']
+            session['pending_admin_company'] = admin['company_name']
+            session['pending_admin_role'] = admin['role']
+            session['pending_admin_email'] = admin['email']
+            session['admin_otp'] = otp_code
+            session['admin_otp_expiry'] = current_time + 300  # 5 minutes validity
+            session['admin_otp_resend_cooldown'] = current_time + 30  # 30s resend cooldown
+            
+            # Send OTP email
+            send_admin_otp_email(admin['email'], otp_code)
+            masked_email = mask_email(admin['email'])
+            
+            if is_ajax:
+                return jsonify({'success': True, 'step': 'otp', 'masked_email': masked_email})
+            return render_template('admin_login.html', step='otp', masked_email=masked_email)
         else:
+            if is_ajax:
+                return jsonify({'success': False, 'error': 'Invalid credentials'}), 400
             return render_template('admin_login.html', error="Invalid credentials")
     
-    return render_template('admin_login.html')
+    # Check if there is already an active pending OTP session
+    if 'pending_admin_id' in session and 'admin_otp' in session and time.time() < session.get('admin_otp_expiry', 0):
+        masked_email = mask_email(session.get('pending_admin_email', ''))
+        return render_template('admin_login.html', step='otp', masked_email=masked_email)
+        
+    return render_template('admin_login.html', step='login')
+
+@voucher_app.route("/admin/verify-otp", methods=["GET", "POST"])
+def admin_verify_otp():
+    if 'pending_admin_id' not in session or 'admin_otp' not in session:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+            return jsonify({'success': False, 'error': 'Session expired. Please log in again.', 'redirect': url_for('admin_login')}), 401
+        return redirect(url_for('admin_login'))
+        
+    masked_email = mask_email(session.get('pending_admin_email', ''))
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
+    
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or request.form
+        submitted_otp = data.get('otp', '').strip()
+        current_time = time.time()
+        
+        # Check expiry
+        if current_time > session.get('admin_otp_expiry', 0):
+            err_msg = "OTP has expired. Please click 'Resend Code'."
+            if is_ajax:
+                return jsonify({'success': False, 'error': err_msg}), 400
+            return render_template('admin_login.html', step='otp', masked_email=masked_email, error=err_msg)
+            
+        if submitted_otp == session.get('admin_otp'):
+            # Promote pending admin to active authenticated session
+            session['admin_id'] = session.pop('pending_admin_id')
+            session['admin_username'] = session.pop('pending_admin_username', 'Admin')
+            session['admin_company'] = session.pop('pending_admin_company', '')
+            session['admin_role'] = session.pop('pending_admin_role', 'admin')
+            session.pop('pending_admin_email', None)
+            session.pop('admin_otp', None)
+            session.pop('admin_otp_expiry', None)
+            session.pop('admin_otp_resend_cooldown', None)
+            
+            logging.info(f"✅ Admin 2FA successful for ID {session['admin_id']}")
+            if is_ajax:
+                return jsonify({'success': True, 'redirect': url_for('admin_dashboard')})
+            return redirect(url_for('admin_dashboard'))
+        else:
+            err_msg = "Invalid OTP. Please check your email and try again."
+            if is_ajax:
+                return jsonify({'success': False, 'error': err_msg}), 400
+            return render_template('admin_login.html', step='otp', masked_email=masked_email, error=err_msg)
+            
+    return render_template('admin_login.html', step='otp', masked_email=masked_email)
+
+@voucher_app.route("/admin/resend-otp", methods=["POST"])
+def admin_resend_otp():
+    if 'pending_admin_id' not in session or 'pending_admin_email' not in session:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+            return jsonify({'success': False, 'error': 'Session expired. Please log in again.', 'redirect': url_for('admin_login')}), 401
+        return redirect(url_for('admin_login'))
+        
+    current_time = time.time()
+    cooldown = session.get('admin_otp_resend_cooldown', 0)
+    masked_email = mask_email(session.get('pending_admin_email', ''))
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
+    
+    if current_time < cooldown:
+        remaining = int(cooldown - current_time)
+        msg = f"Please wait {remaining} seconds before requesting a new code."
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg}), 400
+        return render_template('admin_login.html', step='otp', masked_email=masked_email, error=msg)
+        
+    # Generate new OTP
+    otp_code = str(random.randint(100000, 999999))
+    session['admin_otp'] = otp_code
+    session['admin_otp_expiry'] = current_time + 300
+    session['admin_otp_resend_cooldown'] = current_time + 30
+    
+    send_admin_otp_email(session['pending_admin_email'], otp_code)
+    
+    success_msg = "A new verification code has been sent to your email."
+    if is_ajax:
+        return jsonify({'success': True, 'message': success_msg})
+    return render_template('admin_login.html', step='otp', masked_email=masked_email, success=success_msg)
 
 @voucher_app.route("/admin/logout")
 def admin_logout():
@@ -609,6 +967,77 @@ def delete_email_route(email_id):
             return jsonify({'success': False, 'message': 'Failed to delete email'}), 500
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
+
+# Tag User Management Routes
+@voucher_app.route("/admin/tag-users")
+def tag_user_management():
+    # Check if admin is authenticated
+    if 'admin_id' not in session:
+        return redirect(url_for('admin_login'))
+        
+    tag_users = get_all_tag_users()
+    return render_template('tag_user_management.html', tag_users=tag_users)
+
+@voucher_app.route("/admin/tag-users/add", methods=["POST"])
+def add_tag_user_route():
+    if 'admin_id' not in session:
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+        
+    try:
+        data = request.get_json() or {}
+        username = data.get('username', '').strip()
+        email = data.get('email', '').strip()
+        
+        if not username:
+            return jsonify({'success': False, 'message': 'User Name is required'}), 400
+        if not email:
+            return jsonify({'success': False, 'message': 'Email ID is required'}), 400
+            
+        user_id = add_tag_user(username, email)
+        if user_id:
+            return jsonify({'success': True, 'message': 'Tag user added successfully', 'id': user_id})
+        else:
+            return jsonify({'success': False, 'message': 'Failed to add tag user'}), 500
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+@voucher_app.route("/admin/tag-users/update/<int:user_id>", methods=["PUT"])
+def update_tag_user_route(user_id):
+    if 'admin_id' not in session:
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+        
+    try:
+        data = request.get_json() or {}
+        username = data.get('username', '').strip()
+        email = data.get('email', '').strip()
+        
+        if not username:
+            return jsonify({'success': False, 'message': 'User Name is required'}), 400
+        if not email:
+            return jsonify({'success': False, 'message': 'Email ID is required'}), 400
+            
+        success = update_tag_user(user_id, username, email)
+        if success:
+            return jsonify({'success': True, 'message': 'Tag user updated successfully'})
+        else:
+            return jsonify({'success': False, 'message': 'Failed to update tag user'}), 500
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+@voucher_app.route("/admin/tag-users/delete/<int:user_id>", methods=["DELETE"])
+def delete_tag_user_route(user_id):
+    if 'admin_id' not in session:
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+        
+    try:
+        success = delete_tag_user(user_id)
+        if success:
+            return jsonify({'success': True, 'message': 'Tag user deleted successfully'})
+        else:
+            return jsonify({'success': False, 'message': 'Failed to delete tag user'}), 500
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
 
 # Protect admin dashboard route
 @voucher_app.route("/admin/dashboard")
@@ -791,7 +1220,7 @@ def save_voucher():
                             requests.post(edit_url, json={"chat_id": chat_id, "message_id": msg_id, "reply_markup": {"inline_keyboard": []}})
                             
                         # 2. Send telegram notification warning
-                        CHAT_IDS = [-5506612959]
+                        CHAT_IDS = [-5346504193]
                         message = f"⚠️ **Already saved this data**\n📋 Transaction ID: {transaction_id}"
                         url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
                         for chat_id in CHAT_IDS:

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Two-Factor Authentication - Payment Voucher System</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        .login-container {
+            background-color: white;
+            padding: 35px 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+            width: 380px;
+            text-align: center;
+            box-sizing: border-box;
+        }
+        .logo {
+            width: 90px;
+            height: 90px;
+            margin: 0 auto 15px;
+            border-radius: 50%;
+            border: 3px solid #007bff;
+            padding: 5px;
+            display: block;
+        }
+        .login-container h2 {
+            margin: 0 0 10px 0;
+            color: #222;
+            font-size: 22px;
+        }
+        .sub-text {
+            color: #666;
+            font-size: 14px;
+            line-height: 1.4;
+            margin-bottom: 20px;
+        }
+        .email-badge {
+            display: inline-block;
+            background-color: #eef5ff;
+            color: #007bff;
+            font-weight: bold;
+            padding: 4px 10px;
+            border-radius: 20px;
+            margin-top: 5px;
+            font-size: 13px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #444;
+            font-size: 14px;
+        }
+        .otp-input {
+            width: 100%;
+            padding: 12px;
+            font-size: 24px;
+            letter-spacing: 10px;
+            text-align: center;
+            border: 2px solid #ccd8e6;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-weight: 700;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .otp-input:focus {
+            border-color: #007bff;
+            box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.2);
+        }
+        .btn {
+            width: 100%;
+            padding: 13px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+            transition: background-color 0.2s;
+        }
+        .btn:hover {
+            background-color: #0056b3;
+        }
+        .resend-container {
+            margin-top: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+        .resend-link {
+            color: #007bff;
+            text-decoration: none;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            background: none;
+            font-size: 14px;
+            padding: 0;
+        }
+        .resend-link:hover:not(:disabled) {
+            text-decoration: underline;
+        }
+        .resend-link:disabled {
+            color: #aaa;
+            cursor: not-allowed;
+            text-decoration: none;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 18px;
+            font-size: 13px;
+            color: #888;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            color: #333;
+            text-decoration: underline;
+        }
+        .error-message {
+            background-color: #ffeef0;
+            color: #d73a49;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            margin-bottom: 15px;
+            border: 1px solid #fed3d7;
+        }
+        .success-message {
+            background-color: #e6ffed;
+            color: #22863a;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            margin-bottom: 15px;
+            border: 1px solid #b4f1be;
+        }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="logo">
+        <h2>Two-Factor Verification</h2>
+        <div class="sub-text">
+            Enter the 6-digit OTP sent to your admin email address:<br>
+            <span class="email-badge">{{ masked_email }}</span>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="{% if category == 'success' %}success-message{% else %}error-message{% endif %}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {% if error %}
+        <div class="error-message">{{ error }}</div>
+        {% endif %}
+        {% if success %}
+        <div class="success-message">{{ success }}</div>
+        {% endif %}
+
+        <form action="{{ url_for('admin_verify_otp') }}" method="POST">
+            <div class="form-group">
+                <label for="otp">Enter Verification Code</label>
+                <input 
+                    type="text" 
+                    id="otp" 
+                    name="otp" 
+                    class="otp-input" 
+                    maxlength="6" 
+                    placeholder="••••••" 
+                    autocomplete="one-time-code" 
+                    required 
+                    autofocus
+                    pattern="[0-9]{6}" 
+                    inputmode="numeric"
+                >
+            </div>
+            <button type="submit" class="btn">Verify & Login</button>
+        </form>
+
+        <div class="resend-container">
+            Didn't receive the code? 
+            <form id="resendForm" action="{{ url_for('admin_resend_otp') }}" method="POST" style="display: inline;">
+                <button type="submit" id="resendBtn" class="resend-link" disabled>Resend Code</button>
+            </form>
+            <div id="timerContainer" style="margin-top: 5px; font-size: 12px; color: #888;">
+                Resend available in <span id="countdown">30</span>s
+            </div>
+        </div>
+
+        <a href="{{ url_for('admin_login') }}" class="back-link">← Cancel and return to Admin Login</a>
+    </div>
+
+    <script>
+        // Restrict OTP input to numbers only
+        const otpInput = document.getElementById('otp');
+        if (otpInput) {
+            otpInput.addEventListener('input', function(e) {
+                this.value = this.value.replace(/[^0-9]/g, '');
+            });
+        }
+
+        // Resend countdown timer logic
+        let timeLeft = 30;
+        const countdownEl = document.getElementById('countdown');
+        const resendBtn = document.getElementById('resendBtn');
+        const timerContainer = document.getElementById('timerContainer');
+
+        const timer = setInterval(() => {
+            timeLeft--;
+            if (countdownEl) countdownEl.textContent = timeLeft;
+            if (timeLeft <= 0) {
+                clearInterval(timer);
+                if (resendBtn) resendBtn.disabled = false;
+                if (timerContainer) timerContainer.style.display = 'none';
+            }
+        }, 1000);
+    </script>
+    <script src="{{ url_for('static', filename='js/connectivityMonitor.js') }}"></script>
+</body>
+</html>

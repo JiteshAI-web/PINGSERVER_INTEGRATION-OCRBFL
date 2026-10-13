@@ -642,7 +642,7 @@ async function savePDF(recordId, callback) {
                     const recipients = [
                         // "sethytrinatha25@gmail.com",
                         // "jsjitesh26@gmail.com",
-                        "sethytrinatha25@gmail.com"
+                        "sheetal@bariflolabs.com"
                     ];
 
                     fetch('/send_pdf_email', {

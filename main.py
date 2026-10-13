@@ -42,7 +42,20 @@ from flask import Flask
 from voucher import voucher_app, run_voucher_app, get_last_24h_status
 
 # DB operations
-from database import init_db, insert_extracted_receipt, insert_or_update_brochure, register_user, get_user_by_email, assign_receipt_to_user, is_transaction_completed
+from database import (
+    init_db,
+    insert_extracted_receipt,
+    insert_or_update_brochure,
+    register_user,
+    get_user_by_email,
+    assign_receipt_to_user,
+    is_transaction_completed,
+    get_all_tag_users,
+    get_tag_user_by_id,
+    get_tag_user_by_name,
+    record_tag_assignment,
+    get_assigned_user,
+)
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from connectivity import check_connectivity, format_status_line
@@ -64,7 +77,7 @@ logger = logging.getLogger(__name__)
 # State management
 user_images = {}
 user_state = {}
-CHAT_IDS = [-1002550870686]
+CHAT_IDS = [-5346504193]
 SERVER_CONNECTIVITY_TARGETS = [
     {"name": "Telegram API", "type": "http", "url": lambda: f"https://api.telegram.org/bot{BOT_TOKEN}/getMe"},
     {"name": "Voucher server", "type": "http", "url": lambda: "https://accounts.bc-pl.com/voucher"},
@@ -307,10 +320,142 @@ async def edit_image_upload_connectivity_status(query, context):
 
 
 # ---------- Handlers ----------
+def find_matching_tag_user(text: str, entities=None):
+    """
+    Finds a matching tag user from the database based on mentions in text or entities.
+    Returns (matched_user_dict, queried_mention_name) or (None, None).
+    """
+    all_users = get_all_tag_users()
+    if not all_users:
+        return None, None
+
+    mentioned_names = []
+    
+    # 1. Telegram entities (text_mention or mention)
+    if entities:
+        for ent in entities:
+            if ent.type == "text_mention" and ent.user:
+                full_name = f"{ent.user.first_name or ''} {ent.user.last_name or ''}".strip()
+                if full_name:
+                    mentioned_names.append(full_name)
+                if ent.user.first_name:
+                    mentioned_names.append(ent.user.first_name)
+            elif ent.type == "mention":
+                mention_str = text[ent.offset:ent.offset + ent.length].lstrip('@').strip()
+                if mention_str:
+                    mentioned_names.append(mention_str)
+                    
+    # 2. Text patterns with @ (e.g. @Navalkishore Sharma, @Sankar)
+    regex_mentions = re.findall(r'@([A-Za-z0-9_.\s]+)', text)
+    for rm in regex_mentions:
+        cleaned = rm.split('\n')[0].strip()
+        if cleaned:
+            mentioned_names.append(cleaned)
+            first_word = cleaned.split()[0]
+            if first_word and first_word not in mentioned_names:
+                mentioned_names.append(first_word)
+
+    # 3. Match candidates against tag_users
+    for candidate in mentioned_names:
+        cand_lower = candidate.lower().strip()
+        if not cand_lower:
+            continue
+            
+        # Exact match on username
+        for u in all_users:
+            u_name_lower = u['username'].lower().strip()
+            if cand_lower == u_name_lower:
+                return u, candidate
+                
+        # First name / first word match (e.g. "@Navalkishore" -> "Navalkishore Sharma")
+        for u in all_users:
+            u_parts = u['username'].lower().split()
+            if u_parts and cand_lower == u_parts[0]:
+                return u, candidate
+                
+        # Substring match
+        for u in all_users:
+            u_name_lower = u['username'].lower().strip()
+            if cand_lower in u_name_lower or u_name_lower in cand_lower:
+                return u, candidate
+
+    first_target = mentioned_names[0] if mentioned_names else None
+    return None, first_target
+
+
+async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """
+    Handles text messages:
+    - If replying to a voucher message with an @mention, assigns the voucher and sends notification email.
+    - If standard text, shows the start keyboard.
+    """
+    message = update.message
+    if not message:
+        return
+        
+    text = (message.text or "").strip()
+    reply_to = message.reply_to_message
+    
+    # Check if this message is replying to a voucher link message
+    if reply_to and reply_to.text:
+        original_text = reply_to.text
+        has_voucher = ("fill voucher:" in original_text or "transaction_id=" in original_text)
+        
+        if has_voucher:
+            link_match = re.search(r'(https?://[^\s]+(?:/voucher\?[^\s]+))', original_text) or re.search(r'(https?://[^\s]+)', original_text)
+            txn_match = re.search(r'transaction_id=([a-zA-Z0-9_\-]+)', original_text)
+            txn_id = txn_match.group(1) if txn_match else "unknown"
+            link = link_match.group(1) if link_match else f"https://accounts.bc-pl.com/voucher?transaction_id={txn_id}&type=PhonePe"
+            
+            # Check if there is an @mention in the reply
+            has_at = "@" in text
+            has_mention_entity = message.entities and any(e.type in ["mention", "text_mention"] for e in message.entities)
+            
+            if has_at or has_mention_entity:
+                matched_user, query_name = find_matching_tag_user(text, message.entities)
+                
+            if matched_user:
+                assigned_name = matched_user['username']
+                email_address = matched_user['email']
+                tag_user_id = matched_user.get('id')
+                # Check if voucher already assigned
+                existing = await asyncio.to_thread(get_assigned_user, txn_id)
+                if existing:
+                    # Already assigned to someone
+                    await message.reply_text(f"⚠️ This task already assigned user {existing['username']}")
+                    return
+                # Update the parent message to display the assigned user
+                try:
+                    new_parent_text = original_text
+                    if "📌 **Assigned to:**" in new_parent_text or "📌 Assigned to:" in new_parent_text:
+                        new_parent_text = re.sub(r'📌 \*\*Assigned to:\*\* .*', f'📌 **Assigned to:** {assigned_name}', new_parent_text)
+                        new_parent_text = re.sub(r'📌 Assigned to: .*', f'📌 **Assigned to:** {assigned_name}', new_parent_text)
+                    else:
+                        new_parent_text = original_text + f"\n\n📌 **Assigned to:** {assigned_name}"
+                    await reply_to.edit_text(new_parent_text)
+                except Exception as e:
+                    logger.warning(f"Could not edit parent message text: {e}")
+                # Save assignment in database
+                await asyncio.to_thread(record_tag_assignment, tag_user_id, txn_id)
+                await asyncio.to_thread(assign_receipt_to_user, txn_id, assigned_name)
+                # Dispatch reminder email in background
+                asyncio.create_task(asyncio.to_thread(send_reminder_email, email_address, assigned_name, link))
+                # Reply confirmation in chat
+                await message.reply_text(f"✅ Voucher assigned to **{assigned_name}**!")
+                return
+
+
+    # Normal text command
+    if text.lower() == "start":
+        await start(update, context)
+        return
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [["start"]]
     reply_markup = ReplyKeyboardMarkup(keyboard, resize_keyboard=True, one_time_keyboard=False)
     await update.message.reply_text("📸 Send a receipt image (UPI, Voucher, or GST Bill):", reply_markup=reply_markup)
+
 
 async def check_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handler for the /pending command to show pending tasks instantly."""
@@ -732,38 +877,54 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
     if data.startswith("tag_"):
-        parts = data.split("_", 2)
-        if len(parts) == 3:
-            name = parts[1]
-            txn_id = parts[2]
-            
-            if name in MEMBER_EMAILS:
-                email_address = MEMBER_EMAILS[name]
-                
-                # Try to extract the original link from the message text
-                original_text = query.message.text
-                link_match = re.search(r'(http://[^\s]+)', original_text)
-                link = link_match.group(1) if link_match else f"https://accounts.bc-pl.com/voucher?transaction_id={txn_id}&type=PhonePe"
-                
-                # Update telegram message FIRST for instant UI response
-                new_text = original_text + f"\n\n📌 **Assigned to:** {name}"
-                await query.edit_message_text(new_text)
-                
-                # Save assignment to database
-                await asyncio.to_thread(assign_receipt_to_user, txn_id, name)
-                
-                # Send email in background so it doesn't block the bot
-                asyncio.create_task(asyncio.to_thread(send_reminder_email, email_address, name, link))
+        tag_user = None
+        txn_id = None
+        # Determine tag_user and txn_id based on data format
+        if data.startswith("tag_id_"):
+            # Format: tag_id_{user_id}_{txn_id}
+            parts = data.split("_", 3)
+            if len(parts) == 4:
+                try:
+                    user_id = int(parts[2])
+                    txn_id = parts[3]
+                    tag_user = get_tag_user_by_id(user_id)
+                except (ValueError, TypeError):
+                    tag_user = None
+        else:
+            # Format: tag_{username}_{txn_id}
+            parts = data.split("_", 2)
+            if len(parts) == 3:
+                name = parts[1]
+                txn_id = parts[2]
+                tag_user = get_tag_user_by_name(name)
+        # If we have both a tag user and a transaction id, proceed
+        if tag_user and txn_id:
+            # Check if this voucher is already assigned
+            existing = await asyncio.to_thread(get_assigned_user, txn_id)
+            if existing:
+                await query.edit_message_text(f"⚠️ This task already assigned user {existing['username']}")
+                return
+            assigned_name = tag_user['username']
+            email_address = tag_user['email']
+            # Extract original link from the parent message (fallback to generated link)
+            original_text = query.message.text
+            link_match = re.search(r'(https?://[^\s]+)', original_text)
+            link = link_match.group(1) if link_match else f"https://accounts.bc-pl.com/voucher?transaction_id={txn_id}&type=PhonePe"
+            # Update the Telegram message to show assignment
+            new_text = original_text + f"\n\n📌 **Assigned to:** {assigned_name}"
+            await query.edit_message_text(new_text)
+            # Persist assignment in the database
+            await asyncio.to_thread(assign_receipt_to_user, txn_id, assigned_name)
+            await asyncio.to_thread(record_tag_assignment, tag_user.get('id'), txn_id)
+            # Send reminder email asynchronously
+            asyncio.create_task(asyncio.to_thread(send_reminder_email, email_address, assigned_name, link))
+        elif not tag_user:
+            logger.warning(f"Tag user not found or deleted from database: {data}")
+            await query.answer("⚠️ This user is no longer configured in TagUser list.", show_alert=True)
+        # End of tag handling
         return
 
     return
-
-MEMBER_EMAILS = {
-    "Navalkishore Sharma": "res21.bariflo@outlook.com",
-    "Sankar Patra": "lathe.bariflo@outlook.com",
-    "Bhagabatiprasad Deo": "bhagabati.deo@bariflolabs.com",
-    "Saurabha Panda": "saurabh@bariflolabs.com"
-}
 
 def send_reminder_email(to_email, name, link):
     """Sends a reminder email to a tagged member"""
@@ -834,13 +995,8 @@ async def process_receipt(query, user_id, category):
                 # success_msg += f"• {key}: {value}\n"
             success_msg += f"\n\n fill voucher:🌐 {link}"
             
-            # Create Tag Buttons
-            keyboard = []
-            for name in MEMBER_EMAILS.keys():
-                keyboard.append([InlineKeyboardButton(f"🏷 Tag {name}", callback_data=f"tag_{name}_{transaction_id}")])
-            reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
-            
-            await query.edit_message_text(success_msg, reply_markup=reply_markup)
+            # Send clean message without tag buttons; users can reply to this message mentioning @name
+            await query.edit_message_text(success_msg)
             
             if user_id in user_images:
                 del user_images[user_id]
@@ -910,7 +1066,7 @@ if __name__ == "__main__":
         app_telegram.add_handler(MessageHandler(filters.PHOTO, handle_image))
         app_telegram.add_handler(MessageHandler(filters.Document.PDF, handle_pdf))
         app_telegram.add_handler(CallbackQueryHandler(handle_callback))
-        app_telegram.add_handler(MessageHandler(filters.TEXT & (~filters.COMMAND), start))
+        app_telegram.add_handler(MessageHandler(filters.TEXT & (~filters.COMMAND), handle_text_message))
         
         logger.info("✅ Bot ready! Starting polling...")
         logger.info("=" * 70)
